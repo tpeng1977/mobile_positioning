@@ -1,0 +1,77 @@
+name: Bug report
+description: Something is wrong in the app, the library, or a benchmark number.
+title: "[bug] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Measurement bugs are only fixable when they are reproducible.
+        Please fill in the build stamp, the device, and the ground truth you compared against.
+
+  - type: input
+    id: version
+    attributes:
+      label: Build version
+      description: From the in-app version card, e.g. 1.5.0#20261202-202103
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: Pixel 6, Android 14 (API 34)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Capture / live track
+        - Step-length calibration
+        - CSV export or share
+        - Markers (fiducial) view
+        - Engine / benchmark numbers
+        - UI, language, or layout
+        - Build or CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Calibrate stride over 10 m
+        2. Start capture, walk 10 m along a tape
+        3. Stop; path shows 11.2 m
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual
+      description: Numbers where possible (tape distance, reported path, offset, steps).
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Screenshots, exported CSV (first lines are enough), `cache/diag/last-crash.txt` for debug builds.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I am on a supported device (Pixel 3 or newer).
+        - label: Location permission is "precise", not "approximate".
+        - label: I searched existing issues first.

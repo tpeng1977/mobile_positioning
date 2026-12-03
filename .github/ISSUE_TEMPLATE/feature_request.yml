@@ -1,0 +1,52 @@
+name: Feature request
+description: Propose a capability, a sensor path, or a measurement improvement.
+title: "[feat] "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project optimises for measurement honesty. Proposals that improve
+        a number must say how the improvement will be *verified*.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve
+      description: The field situation, not the implementation.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Where it belongs
+      options:
+        - ":core estimator or math"
+        - ":bench benchmark / simulation"
+        - ":app UI or capture"
+        - "Build, CI, or docs"
+    validations:
+      required: true
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: How it would be verified
+      description: Invariant test, benchmark delta, or device protocol.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false

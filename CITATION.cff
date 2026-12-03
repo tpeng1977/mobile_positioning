@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software or its benchmark numbers, please cite it as below."
+title: "TRIDENT: phone-based three-source fusion positioning bench"
+abstract: >-
+  An Android measurement app plus a pure-Kotlin estimator library and a
+  Monte-Carlo benchmark that answer one question: with IMU, visual odometry
+  and GNSS enabled in any combination, how large is the loop-closure error
+  after walking 100 m and returning to the start?
+type: software
+authors:
+  - name: "TRIDENT contributors"
+version: 1.5.0
+date-released: 2026-12-02
+license: Apache-2.0
+repository-code: "https://github.com/OWNER/trident"
+keywords:
+  - indoor positioning
+  - error-state Kalman filter
+  - pedestrian dead reckoning
+  - ARCore
+  - GNSS
+  - fiducial markers
