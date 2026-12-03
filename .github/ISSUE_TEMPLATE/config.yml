@@ -1,4 +1,5 @@
 blank_issues_enabled: false
+# Replace OWNER with the GitHub account or organisation before publishing.
 contact_links:
   - name: Report a security issue
     url: https://github.com/OWNER/trident/security/advisories/new

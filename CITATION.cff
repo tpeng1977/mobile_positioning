@@ -12,6 +12,7 @@ authors:
 version: 1.5.0
 date-released: 2026-12-02
 license: Apache-2.0
+# Replace OWNER with the GitHub account or organisation before publishing.
 repository-code: "https://github.com/OWNER/trident"
 keywords:
   - indoor positioning
