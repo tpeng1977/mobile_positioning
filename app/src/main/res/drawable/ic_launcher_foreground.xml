@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 前景层：只放三叉戟主体，缩到 0.72 以落在自适应图标的安全区（中心 66/108） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <path
+            android:fillColor="#33E1C4"
+            android:pathData="M54,18 L62,46 L54,42 L46,46 Z" />
+        <path
+            android:fillColor="#33E1C4"
+            android:pathData="M54,42 L58,56 L54,90 L50,56 Z" />
+        <path
+            android:fillColor="#33E1C4"
+            android:pathData="M34,50 L38,58 L34,78 L30,58 Z" />
+        <path
+            android:fillColor="#FFB64D"
+            android:pathData="M74,50 L78,58 L74,78 L70,58 Z" />
+        <path
+            android:fillColor="#33E1C4"
+            android:pathData="M44,46 L64,46 L64,50 L44,50 Z" />
+    </group>
+</vector>

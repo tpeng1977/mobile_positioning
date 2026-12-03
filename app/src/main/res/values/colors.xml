@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="trident_bg">#FF070C12</color>
+    <!-- 自适应图标背景（与界面底色同族，桌面图标不会出现白底） -->
+    <color name="ic_launcher_background">#FF060A0F</color>
+</resources>

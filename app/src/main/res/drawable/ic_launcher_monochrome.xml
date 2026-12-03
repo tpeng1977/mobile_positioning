@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主题图标（Android 13+）：单色 alpha 遮罩，系统会按壁纸/主题着色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,18 L62,46 L54,42 L46,46 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,42 L58,56 L54,90 L50,56 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M34,50 L38,58 L34,78 L30,58 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M74,50 L78,58 L74,78 L70,58 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M44,46 L64,46 L64,50 L44,50 Z" />
+    </group>
+</vector>

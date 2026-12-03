@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 默认用品牌名，避免非中英语言环境出现中文应用名；中文与英文各走 values-zh / values-en -->
+    <string name="app_name">TRIDENT</string>
+</resources>

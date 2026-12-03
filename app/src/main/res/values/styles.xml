@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动瞬间的窗口底色：跟界面主背景一致，避免深色应用先闪一帧白屏 -->
+    <style name="Theme.Trident" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/trident_bg</item>
+        <item name="android:colorBackground">@color/trident_bg</item>
+        <item name="android:statusBarColor">@color/trident_bg</item>
+        <item name="android:navigationBarColor">@color/trident_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
