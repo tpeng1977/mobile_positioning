@@ -5,7 +5,7 @@ coreKtx = "1.13.1"
 activityCompose = "1.9.0"
 composeBom = "2024.06.00"
 coroutines = "1.7.3"
-arcore = "1.45.0"
+arcore = "1.57.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
