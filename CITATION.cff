@@ -12,8 +12,7 @@ authors:
 version: 1.5.0
 date-released: 2026-12-02
 license: Apache-2.0
-# Replace OWNER with the GitHub account or organisation before publishing.
-repository-code: "https://github.com/OWNER/trident"
+repository-code: "https://github.com/tpeng1977/mobile_positioning"
 keywords:
   - indoor positioning
   - error-state Kalman filter

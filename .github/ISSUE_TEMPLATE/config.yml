@@ -1,9 +1,8 @@
 blank_issues_enabled: false
-# Replace OWNER with the GitHub account or organisation before publishing.
 contact_links:
   - name: Report a security issue
-    url: https://github.com/OWNER/trident/security/advisories/new
+    url: https://github.com/tpeng1977/mobile_positioning/security/advisories/new
     about: Please report vulnerabilities privately, not as a public issue.
   - name: Field manual and known limits
-    url: https://github.com/OWNER/trident/blob/main/docs/field-manual.zh-CN.md
+    url: https://github.com/tpeng1977/mobile_positioning/blob/main/docs/field-manual.zh-CN.md
     about: Check the operating procedure and documented boundaries before filing.
