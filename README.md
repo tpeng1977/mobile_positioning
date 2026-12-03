@@ -12,6 +12,7 @@ the field with a phone held in your hand.
 ![kotlin](https://img.shields.io/badge/Kotlin-1.9-7F52FF)
 ![license](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![apk](https://img.shields.io/badge/release%20APK-2.38%20MB-informational)
+[![CI](https://github.com/tpeng1977/mobile_positioning/actions/workflows/ci.yml/badge.svg)](https://github.com/tpeng1977/mobile_positioning/actions/workflows/ci.yml)
 
 [中文说明](README.zh-CN.md) · [Architecture](docs/architecture.md) ·
 [Experiment report](docs/experiment-report.html) ·

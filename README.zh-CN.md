@@ -10,6 +10,7 @@
 ![kotlin](https://img.shields.io/badge/Kotlin-1.9-7F52FF)
 ![license](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![apk](https://img.shields.io/badge/release%20APK-2.38%20MB-informational)
+[![CI](https://github.com/tpeng1977/mobile_positioning/actions/workflows/ci.yml/badge.svg)](https://github.com/tpeng1977/mobile_positioning/actions/workflows/ci.yml)
 
 [English README](README.md) · [架构说明](docs/architecture.md) ·
 [实验报告](docs/experiment-report.html) · [现场作业手册](docs/field-manual.zh-CN.md)
