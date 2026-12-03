@@ -567,6 +567,15 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
     /** 最近一次发布的快照：跨线程只读这一份，不会读到写了一半的轨迹 */
     fun current(): LiveState = snapshot
 
+    /**
+     * 界面接好回调后调一次：把"还没开始采集"的初始状态算出来。
+     * 不这么做的话，界面读到的是 LiveState 的默认值——定位明明已授权，
+     * 概览也会写"未授权定位"，通道健康状况整排 ✗。
+     */
+    fun prime() {
+        engine.post { emit() }
+    }
+
     private fun buildState(): LiveState {
         return LiveState(
             running = active,

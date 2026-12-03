@@ -35,7 +35,7 @@
 | **标记（靶标链）** | **算法 / 标定** |
 | ![标记](docs/images/markers.png) | ![算法](docs/images/engine.png) |
 
-截图取自 release `1.5.0#20261203-081926`。中英切换在运行时生效，所有文案都走同一个
+截图取自 release `1.6.0#20261203-142315`。中英切换在运行时生效，所有文案都走同一个
 `tr(中文, English)`。
 
 ## 仓库结构
@@ -110,19 +110,35 @@ release 签名读取 `keystore/keystore.properties`，文件不存在时自动�
 apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 ```
 
-已发布 `1.5.0#20261203-081926`：`versionCode 92189966`、2.38 MB、APK Signature
+已发布 `1.6.0#20261203-142315`：`versionCode 92211795`、2.39 MB、APK Signature
 Scheme v3、SHA-256
-`3D51E5732962E4677392EC5EA40CB39E22E5C7FD4D82AD016088E28FEE099FC7`。
+`6BB33AE3E4ED002A8A2007971E0E83F1EF6AEDA8B4594A7A4968C955F93B93BC`。
 APK 走 GitHub Releases 附件，不进版本库。
 
 ## 支持范围
 
-Google Pixel 3 及以上（Android 9 / API 28 起）。这是能力判断而非偏好：Pixel 3 之后的
-机型全部通过 ARCore 认证并带气压计，Pixel 4 起为双频 GNSS。步长模型与误差带只在这条线上
-标定过——其他机器可以装、可以跑，但量级要自己重新验证。
+**标定范围**是 Google Pixel 3 及以上（Android 9 / API 28 起）：Pixel 3 之后的机型全部通过
+ARCore 认证并带气压计，Pixel 4 起为双频 GNSS。步长模型与误差带只在这条线上拟合。
 
-界面里有「设备与支持」卡；不在清单的机型会在采集条上方直接提示。`minSdk 28` 已在
-API 28 模拟器上实测（安装、图标、采集、导出）。
+**其他安卓机一律能装能跑**，只是按实际家底分级。界面里的「设备与支持」卡会直接告诉你
+落在哪一级：
+
+| 等级 | 含义 | 误差带 |
+|---|---|---|
+| `已标定` | Pixel 3+，ARCore 可用 | 按发表值（±0.3 m 量级） |
+| `三源` | 非 Pixel，但 ARCore 可用 | 步长未标定，三路观测 |
+| `两源` | 无 ARCore（国内普通机型常态：没有 Play 服务） | IMU + GNSS，1.5–10 m 量级，随距离增长 |
+| `仅里程` | 无陀螺仪 | 只有距离与高程，方向不可用 |
+| `开发机` | 模拟器 / 开发板 | 只验链路，数字不作数 |
+
+**ARCore 不是必需品**。`android.hardware.camera.ar` 已改成 `required="false"`，相机与定位
+feature 同样降级为可选，唯一必需的传感器是加速度计——所以没有 Google Play 服务的机器不会
+在安装/分发环节被过滤掉。缺 ARCore 时：视觉通道默认关闭、V 芯片显示 `no AR`、**完全不索取
+相机权限**，IMU + GNSS 照常测；有 ARCore 时视觉通道与以前完全一致。
+
+`minSdk 28` 已在 API 28 模拟器实测（安装、图标、采集、导出）；**无 ARCore 分支**在未安装
+ARCore 的 API 34 模拟器上实测：41 点 / 18.7 m 折返 / 闭合差 0.86 m / `imu_hz 50.0`，
+全程未申请相机权限。
 
 ## 已知边界
 
@@ -133,8 +149,11 @@ API 28 模拟器上实测（安装、图标、采集、导出）。
 - 轨迹点由引擎线程在识别到"一步"时落点，不再挂在界面发布节拍上，掉帧压不稀轨迹。
   采样按事件时间：每步一点（位移 ≥0.35 m），慢走每 0.5 s 补一点；折返一趟的点数约为步数，
   间隔是"一步"（约 0.7~0.9 s），不是"一帧"。
-- 没有前台服务：不支持后台续采，切后台即停止并落库。
-- `android.hardware.camera.ar required=true` 会挡 Play 对非 ARCore 设备的分发；侧载不受影响。
+- 没有前台服务：不支持后台续采，切后台即停止并落库（测量时屏幕保持常亮）。
+- 没有磁力计时航向只靠陀螺积分，长距离会缓慢漂，暂无用罗盘做观测量回灌。
+- 传感器实际投递率取决于 ROM 对 `SENSOR_DELAY_GAME` 的实现（请求 50 Hz，部分千元机只有
+  20–30 Hz）；界面与 CSV 里报的是**实测** `imu_hz`，不是假设值。
+- 既无 ARCore 又无气压计时，高程退回 GNSS 高程（米级、做了平滑），Live 页的 Δz 会标明来源。
 
 ## 文档
 
@@ -144,9 +163,13 @@ API 28 模拟器上实测（安装、图标、采集、导出）。
 - [docs/test-record-v1.5.0.md](docs/test-record-v1.5.0.md) — 执行记录与残余风险
 - [docs/test-record-v1.5.1.md](docs/test-record-v1.5.1.md) — 折返轨迹"采不出来"的定位与修复
 - [docs/export-format.md](docs/export-format.md) — CSV 契约：原始 vs 10 Hz、空档原因
+- [docs/test-record-v1.6.0.md](docs/test-record-v1.6.0.md) — 无 ARCore 实测：安装、权限、两源数字
 - [docs/field-manual.zh-CN.md](docs/field-manual.zh-CN.md) — 标定、测量、判读、故障对照
 - [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
 
 ## 许可
 
 Apache License 2.0，见 [LICENSE](LICENSE)。ARCore 为 Google SDK，遵循其自身条款。
+
+
+

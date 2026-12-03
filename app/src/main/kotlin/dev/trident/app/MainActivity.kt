@@ -57,7 +57,7 @@ import dev.trident.app.data.Prefs
 import dev.trident.app.data.ScenarioData
 import dev.trident.app.data.ArStatus
 import dev.trident.app.data.DeviceSupport
-import dev.trident.app.data.SupportLevel
+import dev.trident.core.support.SupportLevel
 import dev.trident.app.live.LiveEngine
 import dev.trident.app.live.LiveState
 import dev.trident.app.ui.AlgorithmScreen
@@ -108,24 +108,26 @@ class MainActivity : ComponentActivity() {
         permEpoch++
     }
 
+    /**
+     * 只把**定位**算作必需权限。
+     *
+     * 相机只服务 ARCore 视觉；国内普通安卓机没有 Play 服务、没有 ARCore，
+     * 一上来就要相机权限既没必要也吓人。真正打开视觉时由 `attachVision()` 自己申请。
+     */
     fun missingCorePermissions(): List<String> {
-        val out = ArrayList<String>(3)
+        val out = ArrayList<String>(2)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
         ) out.add(Manifest.permission.ACCESS_FINE_LOCATION)
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-            != PackageManager.PERMISSION_GRANTED
-        ) out.add(Manifest.permission.CAMERA)
         return out
     }
 
-    /** 定位与相机一起要：这两项分别对应 GNSS 与视觉，缺一个就等于少一条通道 */
+    /** 定位必需；相机在打开视觉时才要，见 [missingCorePermissions] */
     fun requestCorePermissions() {
         permLauncher.launch(
             arrayOf(
                 Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-                Manifest.permission.CAMERA
+                Manifest.permission.ACCESS_COARSE_LOCATION
             )
         )
     }
@@ -144,7 +146,6 @@ class MainActivity : ComponentActivity() {
 
     fun shouldOpenSettings(): Boolean =
         missingCorePermissions().isNotEmpty() &&
-            !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) &&
             !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
 
     fun isSharing(): Boolean = sharing
@@ -316,12 +317,17 @@ private fun Dashboard(data: List<ScenarioData>) {
     val toSettings = remember(permEpoch) { activity?.shouldOpenSettings() ?: false }
     val approxOnly = remember(permEpoch) { activity?.hasApproximateLocationOnly() ?: false }
 
-    // 支持范围：只对 Pixel 3+ 标定过，机型与 ARCore 能力都在这里判一次
-    val device = remember { DeviceSupport.detect() }
+    // 支持范围：只对 Pixel 3+ 标定过；等级要结合"ARCore 到底能不能用"再收一档
+    val device = remember(ctx) { DeviceSupport.detect(ctx) }
     var ar by remember { mutableStateOf(ArStatus.UNKNOWN) }
     LaunchedEffect(Unit) { ar = withContext(Dispatchers.IO) { DeviceSupport.arStatus(ctx) } }
+    val level = DeviceSupport.levelFor(device, ar)
+    val deviceNow = remember(device, level) { device.copy(level = level) }
+    // ARCore 不可用（国内普通机型是常态）时默认不开视觉：不弹相机权限，也不显示成"出错"
+    LaunchedEffect(ar) { if (ar != ArStatus.INSTALLED) vision = false }
     DisposableEffect(engine) {
         engine.onState = { live = it }
+        engine.prime()
         live = engine.current()
         onDispose { engine.close() }
     }
@@ -359,8 +365,13 @@ private fun Dashboard(data: List<ScenarioData>) {
                     modifier = Modifier.weight(1f)
                 )
                 SensorChip(
-                    "V", tr("视觉", "Vision"), if (vision) "ARCore" else tr("禁用", "off"), vision, T.accent2,
-                    enabled = !(vision && !imu && !gnss),
+                    "V", tr("视觉", "Vision"),
+                    if (ar != ArStatus.INSTALLED) tr("无 AR", "no AR")
+                    else if (vision) "ARCore" else tr("禁用", "off"),
+                    vision, T.accent2,
+                    // 没有 ARCore 就别让人点开：点了也只会得到一条"不可用"，
+                    // 还要多弹一次相机权限——国内普通机型上这是纯打扰
+                    enabled = ar == ArStatus.INSTALLED && !(vision && !imu && !gnss),
                     onClick = { vision = !vision },
                     modifier = Modifier.weight(1f)
                 )
@@ -397,15 +408,25 @@ private fun Dashboard(data: List<ScenarioData>) {
             Spacer(Modifier.height(2.dp))
         }
 
-        // 不在支持清单时，在采集条上方直接说清楚，不让人拿着未标定的读数去量东西
-        if (device.level == SupportLevel.UNSUPPORTED && !markerTab) {
+        // 家底不足时在采集条上方直接说清楚：警告级用暖色，信息级用灰字
+        val capsNote = when (deviceNow.level) {
+            SupportLevel.LIMITED -> tr(
+                "本机无陀螺仪：只能记里程，方向不可用（方向测量请换带陀螺仪的手机）",
+                "No gyroscope: distance only, heading unavailable (use a gyro-equipped phone)"
+            )
+            SupportLevel.IMU_ONLY -> tr(
+                "无 ARCore（国内普通机型常态）：IMU + GNSS 两源运行，误差带按两源给",
+                "No ARCore (normal for China-market phones): IMU + GNSS, two-source error band"
+            )
+            else -> null
+        }
+        if (capsNote != null && !markerTab) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
                 Text(
-                    tr(
-                        "机型不在支持清单（Pixel 3 及以上）· 步长与误差带按 Pixel 标定，换机须重标",
-                        "Model outside the support list (Pixel 3+) · stride and band are Pixel-calibrated"
-                    ),
-                    fontSize = 8.5.sp, color = T.accent2, lineHeight = 11.sp
+                    capsNote,
+                    fontSize = 8.5.sp,
+                    color = if (deviceNow.level == SupportLevel.LIMITED) T.accent2 else T.mutedDim,
+                    lineHeight = 11.sp
                 )
             }
         }
@@ -435,7 +456,7 @@ private fun Dashboard(data: List<ScenarioData>) {
                 0 -> LiveOverview(live, data, runs)
                 1 -> LivePath3D(live, onClear = { engine.clearTrack() }, onExport = { activity?.chooseExport(engine) })
                 2 -> if (fidData != null) MarkerScreen(fidData!!) else MissingPanel()
-                else -> AlgorithmScreen(live, engine, device, ar)
+                else -> AlgorithmScreen(live, engine, deviceNow, ar)
             }
         }
 
@@ -597,3 +618,4 @@ private fun BottomNav(tab: Int, onPick: (Int) -> Unit) {
         }
     }
 }
+

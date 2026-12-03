@@ -7,6 +7,60 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 Builds carry a timestamp in `versionName` (`1.5.x#yyyyMMdd-HHmmss`); every
 compile produces a new `versionCode`, so two installs are never ambiguous.
 
+## [1.6.0] — 2026-12-03
+
+Make the app install and work on ordinary Android phones sold in mainland China,
+where Google Play services — and therefore ARCore — are simply absent.
+
+### Changed
+
+- **ARCore is no longer a requirement.** `android.hardware.camera.ar`,
+  `android.hardware.camera(.any)` and `android.hardware.location(.gps)` are
+  declared `required="false"`; the accelerometer is the only mandatory sensor.
+  Installers and stores no longer filter the app out on phones without Play
+  services. `aapt dump badging` on the release APK now lists
+  `uses-feature-not-required: android.hardware.camera.ar`.
+- **Support is graded instead of binary.** `SUPPORTED / AR_READY / IMU_ONLY /
+  LIMITED / DEVELOPMENT`: calibrated Pixel, non-Pixel with ARCore, two-source
+  phone without ARCore, no-gyroscope (distance only), emulator. The rule lives in
+  `:core` as a pure function (`SupportPolicy.level`) and the device card reports
+  the grade plus the sensors actually present (`ACC · GYRO · BARO · MAG`).
+- **Wording stopped treating a missing AR service as a defect.** "Not capable" /
+  "不可用（Pixel 3+ 应标配）" became "none (no Play services; measurement
+  unaffected)", and the paragraph explains the two-source error band instead of
+  telling the user their phone is out of scope.
+- **Camera permission is no longer requested up front.** Location is the only
+  core permission; the camera is asked for by the vision channel, i.e. only when
+  ARCore actually exists and the user turns vision on.
+- **Vision defaults off when ARCore is unavailable**, and the V chip is disabled
+  and reads `no AR` — no dead switch, no pointless permission prompt.
+- `<queries>` for `com.google.ar.core` and `com.google.android.gms` so the
+  availability check is not silently "unknown" on Android 11+.
+
+### Fixed
+
+- Before the first capture the app showed "Location not granted" and an
+  all-✗ channel line even with the permission granted: the published snapshot
+  was never primed. `LiveEngine.prime()` now computes the idle state once the UI
+  is wired.
+
+### Verified (emulator, API 34, no `com.google.ar.core` installed)
+
+- Out-and-back with vision off: 41 points / 18.7 m / 43 s / closure 0.86 m /
+  `imu_hz 50.0` / `# gap … reason turn`; CSV exported through the share sheet.
+- `adb shell dumpsys package` after the run: `CAMERA: granted=false` — the app
+  never asked. Start/stop/export all work with no AR service present.
+- `:core:test` 20 cases green, including 6 new `SupportPolicy` cases
+  (notably: a no-GMS phone is `IMU_ONLY`, not "unsupported").
+
+### Not verified
+
+- No physical China-market phone was available in this environment; the
+  two-source numbers above come from injected gait on an emulator, so the
+  magnitudes are plumbing evidence, not accuracy evidence.
+- Real `SENSOR_DELAY_GAME` rates on budget ROMs (20–30 Hz expected) and
+  long-walk heading drift without a magnetometer still need a real device.
+
 ## [1.5.2] — 2026-12-03
 
 Follow-up to the 1.5.1 sampling fix: name the gaps instead of hiding them, and

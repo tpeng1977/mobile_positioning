@@ -44,7 +44,7 @@ turnaround. "How big is the error" is therefore not a number — it is a number
 | **Markers (fiducial chain)** | **Engine / calibration** |
 | ![markers](docs/images/markers.png) | ![engine](docs/images/engine.png) |
 
-Captured from release `1.5.0#20261203-081926`. English and Chinese are
+Captured from release `1.6.0#20261203-142315`. English and Chinese are
 switchable at runtime; every string goes through one `tr(zh, en)` helper.
 
 ## What is in the box
@@ -124,22 +124,41 @@ skipped otherwise, so a fresh clone builds without any secret. See
 apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 ```
 
-Release `1.5.0#20261203-081926`: `versionCode 92189966`, 2.38 MB, APK Signature
+Release `1.6.0#20261203-142315`: `versionCode 92211795`, 2.39 MB, APK Signature
 Scheme v3, SHA-256
-`3D51E5732962E4677392EC5EA40CB39E22E5C7FD4D82AD016088E28FEE099FC7`.
+`6BB33AE3E4ED002A8A2007971E0E83F1EF6AEDA8B4594A7A4968C955F93B93BC`.
 APKs are attached to GitHub Releases rather than committed.
 
 ## Supported devices
 
-Google Pixel 3 and newer (Android 9 / API 28+). This is a capability statement,
-not a preference: every Pixel since the 3 is ARCore-certified and carries a
-barometer, and dual-frequency GNSS starts at the Pixel 4. The stride model and
-error band were calibrated on this line only — other phones install and run, but
-the magnitudes must be re-verified.
+Pixel 3 and newer (Android 9 / API 28+) is the **calibrated** range: every Pixel
+since the 3 is ARCore-certified and carries a barometer, and dual-frequency GNSS
+starts at the Pixel 4. The stride model and error band were fitted on that line
+only.
 
-The app shows a "device and support" card; unsupported models get an explicit
-warning above the capture bar. `minSdk` 28 was verified on an API 28 emulator
-(install, icon, capture, export).
+Every other Android phone installs and runs. The app grades itself on what the
+device actually has, and the "device and support" card states which grade you
+are on:
+
+| Grade | What it means | Error band |
+|---|---|---|
+| `calibrated` | Pixel 3+ with ARCore | as published (±0.3 m class) |
+| `3-source` | non-Pixel with ARCore present | uncalibrated stride, three observations |
+| `2-source` | no ARCore (normal for China-market phones: no Play services) | IMU + GNSS only, 1.5–10 m class, grows with distance |
+| `distance only` | no gyroscope | distance/altitude only, heading unavailable |
+| `dev device` | emulator / dev board | plumbing only, numbers do not count |
+
+**ARCore is not required.** `android.hardware.camera.ar` is declared
+`required="false"`, camera and location features likewise, and the only
+mandatory sensor is the accelerometer — so installers no longer filter the app
+out on phones without Google Play services. When ARCore is missing the vision
+channel is off by default, the V chip reads `no AR`, and the camera permission
+is never requested; IMU + GNSS keep measuring. When ARCore is present the
+vision channel works exactly as before.
+
+`minSdk` 28 was verified on an API 28 emulator (install, icon, capture, export);
+the no-ARCore path was verified on an API 34 emulator with no ARCore package
+installed (41 points, 18.7 m out-and-back, 0.86 m closure, `imu_hz 50.0`).
 
 ## Honest limits
 
@@ -157,8 +176,13 @@ warning above the capture bar. `minSdk` 28 was verified on an API 28 emulator
   and intervals stay at one step (~0.7–0.9 s), not one UI frame.
 - No foreground service: background capture is not supported. Leaving the app
   stops the run and saves it.
-- `android.hardware.camera.ar required=true` blocks Play distribution to
-  non-ARCore devices; sideloading is unaffected.
+- Without a magnetometer the heading is gyro-integrated only, so it drifts over
+  a long walk; there is no compass re-observation yet.
+- Sensor delivery rate is whatever the ROM gives `SENSOR_DELAY_GAME` (50 Hz
+  requested; 20–30 Hz on some budget phones). The app reports the rate it
+  actually measured (`imu_hz`) instead of assuming 50.
+- On phones with neither ARCore nor a barometer, altitude falls back to GNSS
+  altitude (metre-class, smoothed) and the Δz row says which source is in use.
 
 ## Documentation
 
@@ -168,6 +192,7 @@ warning above the capture bar. `minSdk` 28 was verified on an API 28 emulator
 - [docs/test-record-v1.5.0.md](docs/test-record-v1.5.0.md) — what was executed (ZH)
 - [docs/test-record-v1.5.1.md](docs/test-record-v1.5.1.md) — out-and-back trace bug: cause, fix, numbers (ZH)
 - [docs/export-format.md](docs/export-format.md) — the CSV contract: raw vs 10 Hz, gap reasons (ZH)
+- [docs/test-record-v1.6.0.md](docs/test-record-v1.6.0.md) — no-ARCore run: install, permissions, 2-source numbers (ZH)
 - [docs/field-manual.zh-CN.md](docs/field-manual.zh-CN.md) — operating procedure (ZH)
 - [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
 
@@ -175,3 +200,6 @@ warning above the capture bar. `minSdk` 28 was verified on an API 28 emulator
 
 Apache License 2.0 — see [LICENSE](LICENSE). ARCore is a Google SDK and is used
 under its own terms.
+
+
+

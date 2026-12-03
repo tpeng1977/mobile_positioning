@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.trident.app.data.ArStatus
 import dev.trident.app.data.DeviceInfo
-import dev.trident.app.data.SupportLevel
+import dev.trident.core.support.SupportLevel
 import dev.trident.app.live.LiveEngine
 import dev.trident.app.live.LiveState
 import dev.trident.app.live.VioKind
@@ -163,24 +163,32 @@ fun AlgorithmScreen(
     }
 }
 
-/** 设备与支持范围：只在 Pixel 3+ 上做过标定，这一屏负责把"能不能用、缺什么"讲清楚 */
+/**
+ * 设备与支持范围：这一屏负责把"能不能用、缺什么、误差带怎么算"讲清楚。
+ *
+ * 判断口径：**没有 ARCore 不是"不支持本机"**。国内普通安卓机没有 Play 服务，
+ * 拿不到视觉这一路是常态；只要加速度计和陀螺仪在，就按 IMU + GNSS 两源跑。
+ */
 @Composable
 private fun DevicePanel(device: DeviceInfo, ar: ArStatus, engine: LiveEngine?) {
-    val baroOk = engine?.health()?.firstOrNull { it.key == "baro" }?.ok ?: false
+    val baroOk = device.caps.baro && (engine?.health()?.firstOrNull { it.key == "baro" }?.ok ?: true)
     val badgeColor = when (device.level) {
-        SupportLevel.SUPPORTED -> T.accent
+        SupportLevel.SUPPORTED, SupportLevel.AR_READY -> T.accent
+        SupportLevel.IMU_ONLY -> T.accent3
+        SupportLevel.LIMITED -> T.accent2
         SupportLevel.DEVELOPMENT -> T.muted
-        SupportLevel.UNSUPPORTED -> T.accent2
     }
     val badge = when (device.level) {
-        SupportLevel.SUPPORTED -> tr("支持范围", "supported")
+        SupportLevel.SUPPORTED -> tr("已标定", "calibrated")
+        SupportLevel.AR_READY -> tr("三源", "3-source")
+        SupportLevel.IMU_ONLY -> tr("两源", "2-source")
+        SupportLevel.LIMITED -> tr("仅里程", "distance only")
         SupportLevel.DEVELOPMENT -> tr("开发机", "dev device")
-        SupportLevel.UNSUPPORTED -> tr("不在范围", "unsupported")
     }
 
     Panel(
         tr("设备与支持范围", "Device & support"),
-        tr("Google Pixel 3 及以上", "Pixel 3 and newer")
+        tr("Pixel 基准标定", "Pixel-calibrated")
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -220,16 +228,25 @@ private fun DevicePanel(device: DeviceInfo, ar: ArStatus, engine: LiveEngine?) {
         DevRow(
             "ARCore",
             when (ar) {
-                ArStatus.INSTALLED -> tr("已就绪", "ready")
-                ArStatus.NEEDS_SERVICE -> tr("需装/更新 Play 服务(AR)", "install/update AR services")
-                ArStatus.NOT_CAPABLE -> tr("本机不支持", "not capable")
-                ArStatus.UNKNOWN -> tr("不可用（无 AR 服务）", "unavailable (no AR service)")
+                ArStatus.INSTALLED -> tr("已就绪（视觉可用）", "ready (vision on)")
+                ArStatus.NEEDS_SERVICE -> tr("需装/更新 AR 服务", "install/update AR services")
+                // 这两档对国内机型是常态，措辞上不能写成"本机坏了"
+                ArStatus.NOT_CAPABLE -> tr("无（本机无 AR 服务，不影响测量）", "none (no AR service; measurement unaffected)")
+                ArStatus.UNKNOWN -> tr("无（未装 Play 服务，不影响测量）", "none (no Play services; measurement unaffected)")
             }
         )
         Spacer(Modifier.height(6.dp))
         DevRow(
-            tr("气压计", "Barometer"),
-            if (baroOk) tr("已连接", "present") else tr("不可用（Pixel 3+ 应标配）", "missing (standard on Pixel 3+)")
+            tr("传感器", "Sensors"),
+            // 这一行是技术读数，中英都用同一套缩写，避免中文换行打断对齐
+            buildString {
+                append(if (device.caps.accel) "ACC" else "no-ACC")
+                append(" · ")
+                append(if (device.caps.gyro) "GYRO" else "no-GYRO")
+                append(" · ")
+                append(if (baroOk) "BARO" else "no-BARO")
+                if (device.caps.mag) { append(" · MAG") }
+            }
         )
         Spacer(Modifier.height(9.dp))
 
@@ -239,13 +256,21 @@ private fun DevicePanel(device: DeviceInfo, ar: ArStatus, engine: LiveEngine?) {
                     "Pixel 3+ 全部通过 ARCore 认证、都带气压计，三源与高程是标配。首次使用建议先做一次 10 m 步长标定，误差带会从 ±0.3 m 级别再收一档。",
                     "Every Pixel 3+ is ARCore-certified and carries a barometer, so three-source fusion and altitude are standard. Run a 10 m step calibration first; the band tightens further."
                 )
+                SupportLevel.AR_READY -> tr(
+                    "本机 ARCore 可用，三源（IMU + GNSS + 视觉）都能跑；但不是 Pixel，步长模型未在此机型上标定，误差带请按「未标定」看待，建议先做一次 10 m 步长标定。",
+                    "ARCore is available here, so all three sources (IMU + GNSS + vision) run. This is not a Pixel, though: the stride model is uncalibrated for it — treat the band as unverified and run a 10 m step calibration first."
+                )
+                SupportLevel.IMU_ONLY -> tr(
+                    "本机没有 ARCore（国内普通机型都是这样）：视觉这一路缺席，IMU + GNSS 两源照常工作，位移与折返能量，误差带按两源给（典型 1.5–10 m 量级、随距离增长）。要更稳就尽量走直线、少急转，并在开阔处让 GNSS 先收敛。",
+                    "No ARCore here (typical for China-market phones): the vision channel is absent, IMU + GNSS still work. Distance and out-and-back are measurable with a two-source band (typically 1.5–10 m, growing with distance). Walk straighter, turn less sharply, and let GNSS converge in the open."
+                )
+                SupportLevel.LIMITED -> tr(
+                    "本机没有陀螺仪：航向无法积分，只能记里程与高程，方向不可用。若要做方向测量，请换一台带陀螺仪的手机；本机上导出的轨迹只有距离意义。",
+                    "No gyroscope on this device: heading cannot be integrated, so only distance and altitude are meaningful. Use a gyro-equipped phone for direction work; tracks exported here carry distance only."
+                )
                 SupportLevel.DEVELOPMENT -> tr(
                     "这是模拟器/开发机：注入的步态与真机不同，界面与链路可以验，精度结论不作数。",
                     "This is an emulator/dev device: injected gait differs from a real walk, so UI and plumbing can be verified but accuracy figures do not count."
-                )
-                SupportLevel.UNSUPPORTED -> tr(
-                    "当前机型不在支持清单（Pixel 3 及以上）。可以运行，但步长模型与误差带都是按 Pixel 标定的，换机后必须自己重做标定并重新验证量级。",
-                    "This model is outside the support list (Pixel 3 and newer). It runs, but stride model and error band are calibrated on Pixel; recalibrate and re-verify magnitudes on another phone."
                 )
             },
             fontSize = 9.sp, color = T.mutedDim, lineHeight = 12.5.sp
@@ -575,3 +600,4 @@ private fun BoxChip(t: String, c: Color) {
         Text(t, fontSize = 11.sp, color = c)
     }
 }
+

@@ -25,7 +25,7 @@ android {
         minSdk = 28
         targetSdk = 34
         versionCode = buildCode
-        versionName = "1.5.2#$stamp"
+        versionName = "1.6.0#$stamp"
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
         buildConfigField("String", "BUILD_STAMP", "\"$stamp\"")
     }
@@ -97,3 +97,4 @@ dependencies {
     // ARCore: 6DoF pose only, no rendering
     implementation(libs.google.arcore)
 }
+

@@ -5,16 +5,25 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
 
-    <!-- 支持范围：Google Pixel 3 及以上（全部通过 ARCore 认证），因此把 AR 能力声明为必需；
-         非 Pixel 机型仍可侧载安装，但界面会明确提示"不在支持清单" -->
+    <!-- 支持范围：**AR 能力不是必需的**。
+         中国境内的普通安卓机没有 Google Play 服务，也就没有 ARCore；
+         把 camera.ar 声明成必需会让应用商店和安装器直接过滤掉这些机器，
+         而它们用 IMU + GNSS 照样能量 1.5–10 m 的位移与折返。
+         视觉只在 ARCore 可用时开启，缺了就是少一条观测，不是不能用。 -->
     <uses-feature
         android:name="android.hardware.camera.ar"
-        android:required="true" />
-    <uses-feature
-        android:name="android.hardware.sensor.accelerometer"
         android:required="false" />
     <uses-feature
+        android:name="android.hardware.sensor.accelerometer"
+        android:required="true" />
+    <uses-feature
         android:name="android.hardware.sensor.gyroscope"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.sensor.compass"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.sensor.barometer"
         android:required="false" />
     <uses-feature
         android:name="android.hardware.camera"
@@ -25,6 +34,18 @@
     <uses-feature
         android:name="android.hardware.location.gps"
         android:required="false" />
+    <!-- ACCESS_FINE_LOCATION 会隐式要求 android.hardware.location；不显式降级的话，
+         没有 GNSS 的设备（部分平板/车机）在商店里会被直接过滤掉 -->
+    <uses-feature
+        android:name="android.hardware.location"
+        android:required="false" />
+
+    <!-- Android 11+ 的包可见性：不声明这两条，ARCore 的可用性查询只能拿到
+         "unknown"，会把本来可用的 Pixel 也当成"没有 AR 服务"，白丢一路视觉观测。 -->
+    <queries>
+        <package android:name="com.google.ar.core" />
+        <package android:name="com.google.android.gms" />
+    </queries>
 
     <application
         android:allowBackup="false"
