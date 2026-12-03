@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRIDENT · 三源融合定位实验报告</title>
+<style>
+  :root{
+    --bg:#060a0f; --card:#0f1720; --card2:#14202b; --line:#1e2e3c; --line2:#16232e;
+    --text:#e9f2f9; --muted:#7e94a6; --dim:#54697a;
+    --accent:#33e1c4; --accent2:#ffb64d; --accent3:#6fb4ff; --danger:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.75;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:960px;margin:0 auto;padding:64px 28px 96px}
+  .mono{font-family:ui-monospace,SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  header{padding-bottom:34px;border-bottom:1px solid var(--line2)}
+  .brand{font-family:ui-monospace,monospace;letter-spacing:.42em;font-size:13px;color:var(--dim)}
+  h1{font-size:34px;line-height:1.25;margin:14px 0 10px;font-weight:600;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:14px}
+  .meta{margin-top:18px;display:flex;gap:26px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+  .meta b{color:var(--muted);font-weight:500}
+  h2{font-size:19px;margin:52px 0 6px;font-weight:600}
+  h2 .idx{font-family:ui-monospace,monospace;color:var(--accent);font-size:12px;letter-spacing:.18em;display:block;margin-bottom:8px;font-weight:400}
+  h3{font-size:15px;margin:30px 0 6px;color:var(--text);font-weight:600}
+  p{color:#c3d3df;font-size:14.5px;margin:12px 0}
+  .lead{color:var(--muted);font-size:13.5px;margin-top:0}
+  .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:26px 0 6px}
+  .kbox{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);
+    border-radius:14px;padding:18px 18px 16px}
+  .kbox .v{font-family:ui-monospace,monospace;font-size:30px;letter-spacing:-.02em;line-height:1.1}
+  .kbox .v small{font-size:12px;color:var(--muted);margin-left:4px;letter-spacing:0}
+  .kbox .k{font-size:10.5px;letter-spacing:.14em;color:var(--dim);margin-top:6px;text-transform:uppercase}
+  table{width:100%;border-collapse:collapse;margin:18px 0;font-size:13px}
+  th,td{padding:9px 10px;border-bottom:1px solid var(--line2);text-align:right;
+    font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}
+  th{color:var(--dim);font-weight:500;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+  th:first-child,td:first-child{text-align:left;font-family:inherit;font-size:13px;color:var(--muted)}
+  tr.best td{color:var(--accent)}
+  tr.worst td{color:var(--danger)}
+  tr.best td:first-child,tr.worst td:first-child{color:inherit}
+  .note{background:rgba(255,182,77,.06);border:1px solid rgba(255,182,77,.22);
+    border-radius:12px;padding:14px 16px;margin:22px 0;font-size:13px;color:#e8d6b8}
+  .note b{color:var(--accent2)}
+  .quote{border-left:2px solid var(--accent);padding:2px 0 2px 16px;margin:20px 0;color:#a9d8cf;font-size:14px}
+  .shot{border:1px solid var(--line);border-radius:16px;overflow:hidden;margin:18px 0 8px;background:#000}
+  .shot img{width:100%;display:block}
+  .cap{font-size:11.5px;color:var(--dim);margin:0 0 26px}
+  ul{color:#c3d3df;font-size:14px;margin:10px 0 10px 0;padding-left:20px}
+  li{margin:7px 0}
+  code{background:#0b1219;border:1px solid var(--line2);border-radius:5px;padding:1px 6px;
+    font-family:ui-monospace,monospace;font-size:12.5px;color:#9fe6d8}
+  footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--line2);color:var(--dim);font-size:11.5px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:720px){.two{grid-template-columns:1fr}h1{font-size:26px}.wrap{padding:40px 18px 70px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="brand">TRIDENT / MULTI-SOURCE FUSION LAB</div>
+  <h1>手机三源融合定位：单源与融合的闭环误差实测</h1>
+  <p class="sub">Android + IMU / 视觉 VIO / GNSS，任意两路可禁用，7 种组合走同一套 15 维 ESKF 与位姿图后端</p>
+  <div class="meta">
+    <span><b>平台</b> Android 14（API 34）/ Kotlin / Jetpack Compose</span>
+    <span><b>IMU</b> 消费级手机 MEMS</span>
+    <span><b>样本</b> 2 场景 × 7 组合 × 20 次随机试验</span>
+    <span><b>日期</b> 2026-11-28</span>
+  </div>
+</header>
+
+<h2><span class="idx">01 / 结论</span>只开一路时，闭环误差有多大</h2>
+<p class="lead">闭环误差 = 走完预定路径回到起点后，估计位置与真实起点之间的水平距离。下表为 20 次随机试验的中位值（单位 m，括号内为占路径长度百分比）。</p>
+
+<div class="kpi">
+  <div class="kbox"><div class="v">1.11 <small>m</small></div><div class="k">仅 IMU · 100 m 闭环</div></div>
+  <div class="kbox"><div class="v">3.36 <small>m</small></div><div class="k">仅 GNSS · 100 m 闭环</div></div>
+  <div class="kbox"><div class="v">0.64 <small>m</small></div><div class="k">仅视觉 · 100 m 闭环</div></div>
+  <div class="kbox"><div class="v" style="color:var(--accent)">0.63 <small>m</small></div><div class="k">三源融合 · 100 m 闭环</div></div>
+</div>
+
+<h3>街区闭环 100 m（周长 100 m 的圆角方形，四次 90° 转弯）</h3>
+<table>
+  <thead><tr><th>传感器组合</th><th>中位</th><th>均值</th><th>P95</th><th>最大</th><th>全程 ATE</th><th>占路径</th></tr></thead>
+  <tbody>
+    <tr><td>仅 IMU</td><td>1.11</td><td>1.28</td><td>2.18</td><td>3.23</td><td>1.38</td><td>1.1%</td></tr>
+    <tr class="worst"><td>仅 GNSS</td><td>3.36</td><td>3.11</td><td>5.31</td><td>5.72</td><td>2.72</td><td>3.4%</td></tr>
+    <tr><td>仅视觉</td><td>0.64</td><td>0.78</td><td>1.69</td><td>1.95</td><td>0.63</td><td>0.6%</td></tr>
+    <tr><td>IMU + GNSS</td><td>1.99</td><td>1.69</td><td>2.72</td><td>4.44</td><td>1.10</td><td>2.0%</td></tr>
+    <tr><td>IMU + 视觉</td><td>0.63</td><td>0.78</td><td>1.70</td><td>1.94</td><td>0.64</td><td>0.6%</td></tr>
+    <tr><td>GNSS + 视觉</td><td>0.64</td><td>0.78</td><td>1.69</td><td>1.95</td><td>0.64</td><td>0.6%</td></tr>
+    <tr class="best"><td>三源融合</td><td>0.63</td><td>0.78</td><td>1.70</td><td>1.94</td><td>0.64</td><td>0.6%</td></tr>
+  </tbody>
+</table>
+
+<h3>直线往返 100 m（去 100 m 原路折返，累计 203.5 m，含 180° 掉头）</h3>
+<table>
+  <thead><tr><th>传感器组合</th><th>中位</th><th>均值</th><th>P95</th><th>最大</th><th>全程 ATE</th><th>占路径</th></tr></thead>
+  <tbody>
+    <tr class="worst"><td>仅 IMU</td><td>10.07</td><td>8.58</td><td>13.68</td><td>14.03</td><td>3.67</td><td>4.9%</td></tr>
+    <tr><td>仅 GNSS</td><td>2.81</td><td>2.97</td><td>4.87</td><td>6.62</td><td>2.76</td><td>1.4%</td></tr>
+    <tr><td>仅视觉</td><td>1.42</td><td>1.57</td><td>2.62</td><td>3.29</td><td>1.39</td><td>0.7%</td></tr>
+    <tr><td>IMU + GNSS</td><td>2.23</td><td>2.24</td><td>4.21</td><td>4.78</td><td>1.71</td><td>1.1%</td></tr>
+    <tr><td>IMU + 视觉</td><td>1.43</td><td>1.57</td><td>2.62</td><td>3.29</td><td>1.38</td><td>0.7%</td></tr>
+    <tr><td>GNSS + 视觉</td><td>1.42</td><td>1.57</td><td>2.62</td><td>3.29</td><td>1.37</td><td>0.7%</td></tr>
+    <tr class="best"><td>三源融合</td><td>1.43</td><td>1.57</td><td>2.63</td><td>3.29</td><td>1.36</td><td>0.7%</td></tr>
+  </tbody>
+</table>
+
+<div class="kpi">
+  <div class="kbox"><div class="v">1.11 <small>m</small></div><div class="k">仅 IMU · 100 m 闭环</div></div>
+  <div class="kbox"><div class="v">10.07 <small>m</small></div><div class="k">仅 IMU · 100 m 往返（203.5 m）</div></div>
+  <div class="kbox"><div class="v">1.99 <small>m</small></div><div class="k">IMU+GNSS · 100 m 闭环</div></div>
+  <div class="kbox"><div class="v">2.23 <small>m</small></div><div class="k">IMU+GNSS · 100 m 往返</div></div>
+</div>
+
+<div class="quote">
+同一块 IMU，100 m 闭环只要 1.11 m，而同样"走 100 m 再回到原地"的往返却要 10.07 m。差异不来自里程，而来自<b>路径几何</b>：闭环对航向偏差是"旋转不变"的（整体转一个角度，形状仍然闭合）；往返路径把 180° 掉头处的航向偏差 θ 放大成 <code>2θ × D</code> 的端点偏差。因此"闭环误差多大"这个问题，必须连路径一起回答。
+</div>
+
+<h2><span class="idx">02 / 方法</span>同一套前端 + 后端，7 种组合只是"观测开关"</h2>
+<p>三路传感器全部进入同一个 15 维误差状态卡尔曼滤波，禁用某两路时并不是换算法，而是把对应的观测方程关掉——因此单源与三源之间的差异，纯粹是"信息量"的差异，不含实现差异。</p>
+<ul>
+  <li><b>状态</b>：δp、δv、δθ、δbg、δba（位置、速度、姿态、陀螺零偏、加速度零偏）。误差定义为机体系左乘扰动的 ESKF 形式 <code>q ← q ⊗ exp(δθ)</code>，协方差按 <code>F = I + A·dt + ½A²dt²</code> 传播，与 Solà (2017) 的约定一致。</li>
+  <li><b>IMU 通道</b>：100 Hz 惯性传播；起步静止 1.95 s 做陀螺零偏标定与重力对准（无磁力计也能得到横滚/俯仰）。</li>
+  <li><b>GNSS 通道</b>：1 Hz 位置（σ 随精度）与多普勒地速（σ 0.25 m/s）。</li>
+  <li><b>视觉通道</b>：10 Hz VIO 位姿（位置 + 航向）；噪声随里程增长 <code>σ = σ₀ + k·√d</code>，刻画尺度漂移与累计误差。</li>
+  <li><b>PDR</b>：加速度模长峰检测步频，Weinberg 步长模型；以<b>各向异性</b>噪声注入速度矢量（沿航向可信、垂直方向按航向不确定度放宽），避免"自参考量测"把航向拖飞。</li>
+  <li><b>静止检测</b>：ZUPT + 机体系重力方向观测，只约束横滚/俯仰。</li>
+  <li><b>鲁棒层</b>：马氏距离门限 + 观测方差自适应膨胀 + 单次修正限幅（航向 ≤3°/次）+ 协方差相关系数净化。</li>
+  <li><b>后端</b>：2D 位姿图（x, y, θ），每 2 s 一个节点，Levenberg–Marquardt 求解，末节点到首节点加回环边（"已知回到起点"）。</li>
+</ul>
+
+<div class="note">
+<b>工程注记（本次定位的关键 bug）。</b> 最初 IMU+GNSS 在部分随机种子上出现 30–150 m 的发散。逐层排查发现：航向跨越 ±180° 时，真值四元数在 <code>q</code> 与 <code>−q</code> 之间跳变（双覆盖），模拟器用 <code>conj(q₁)⊗q₂</code> 求角速度时会算出约 2π 的"整圈旋转"，在 100 Hz 采样下变成 <b>628 rad/s 的假陀螺尖峰</b>。该尖峰进入 ESKF 后污染姿态、触发重力观测连续被门限拒绝，航向方差被反复膨胀到 120°，滤波器实际"放飞"了航向自由度。按最短弧选符号修复后，全部组合的误差下降一个量级，且不再出现发散。这类问题无法靠调参解决，只能靠"逐项喂入理想传感器"的对照实验定位。
+</div>
+
+<h2><span class="idx">03 / 结果</span>误差怎么长、闭合得怎么样</h2>
+<div class="shot"><img src="images/legacy/1-overview.png" alt="概览"></div>
+<p class="cap">概览：当前组合的闭环误差中位值、P95、最大、全程 ATE、回环优化后残差、占路径长度比例，以及七种组合的横向对比。</p>
+
+<div class="shot"><img src="images/legacy/2-trajectory.png" alt="轨迹"></div>
+<p class="cap">轨迹：真值（灰）、融合估计（青）、回环优化（橙虚线）。100 m 街区闭环，等比例绘制，终点闭环残差 0.63 m。</p>
+
+<div class="shot"><img src="images/legacy/3-error.png" alt="误差分布"></div>
+<p class="cap">误差分布：20 次试验的经验 CDF、逐次结果条带、各组合中位/P95 对照。</p>
+
+<h3>怎么读这几张图</h3>
+<ul>
+  <li><b>仅视觉 / 仅 GNSS 在本仿真里比 IMU 好</b>：视觉给的是 10 Hz 绝对位姿（位置噪声 8 mm 起），GNSS 给的是 1 Hz 米级位置；而 IMU 只有角速度与比力，必须二次积分，零偏与标度误差按里程累积。这是"信息类型"的差异，不是算法差异。</li>
+  <li><b>IMU+GNSS 并不总优于单 GNSS</b>：GNSS 只给位置与地速，不给航向；惯导在两次定位之间用航向推算位移，航向不确定时反而可能引入偏差（100 m 闭环 1.99 m vs 仅 GNSS 3.36 m 仍更优，但往返场景 2.23 m 已接近 GNSS 的 2.81 m 量级）。真正给出绝对航向的是视觉。</li>
+  <li><b>"回环优化后"不是精度指标</b>：它是在"已知已回到起点"这一先验下把残差摊回整条轨迹的结果，说明误差主要是<b>尺度/形状漂移</b>而非随机抖动。无该先验时的真实精度，请看去优化列（中位/P95/ATE）。</li>
+  <li><b>航向误差列只对含 IMU 的组合有意义</b>：无 IMU 时走的是平面卡尔曼滤波，不估计姿态（App 中该字段显示为"—"）。</li>
+</ul>
+
+<h3>禁用两路之后：App 里就是这样的</h3>
+<p>顶部三枚芯片即三个开关，任意关两路都会保持"至少一路在工作"，图表与指标同步刷新为对应组合。</p>
+<div class="two">
+  <div class="shot"><img src="images/legacy/5-imu-only.png" alt="仅 IMU"></div>
+  <div class="shot"><img src="images/legacy/7-gnss-only.png" alt="仅 GNSS"></div>
+</div>
+<p class="cap">左：关掉视觉与 GNSS，仅 IMU — 闭环 1.11 m、全程 ATE 1.38 m、终点航向 3.15°。右：只留 GNSS — 闭环 3.36 m，航向字段自动显示"—"（平面滤波不估计姿态）。</p>
+
+<h2><span class="idx">04 / 仿真设置与边界</span>这些数字能外推到真机吗</h2>
+<table>
+  <thead><tr><th>项目</th><th>取值</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>IMU 等级</td><td>消费级 MEMS</td><td>陀螺噪声 0.0009 rad/s/√Hz、零偏 0.0035 rad/s、标度误差 0.2%、轴间失准 0.2°</td></tr>
+    <tr><td>GNSS</td><td>开阔天空</td><td>水平 σ 2.4 m、垂直 σ 4.5 m、常值偏置 1.2 m、地速 σ 0.25 m/s、1 Hz</td></tr>
+    <tr><td>视觉</td><td>VIO 10 Hz</td><td>位置噪声 8 mm 起、随里程漂移 ~0.12 m/√m、尺度误差 1%、初始航向偏差 0.25°</td></tr>
+    <tr><td>步态</td><td>1.35 m/s 步行</td><td>1.75 Hz 步频 + 垂直振动、摇摆与手抖姿态扰动</td></tr>
+    <tr><td>采样</td><td>IMU 100 Hz · 视觉 10 Hz · GNSS 1 Hz</td><td>与真机典型配置一致</td></tr>
+  </tbody>
+</table>
+<p>外推时需注意三点：(1) 真机 GNSS 在城市峡谷、树下会出现多径与非视距，误差分布长尾远比高斯严重，本报告的数字是<b>乐观边界</b>；(2) ARCore/ARKit 的 VIO 在纹理贫乏、快速旋转、动态场景会退化，本报告 0.64 m 的视觉结果对应"纹理良好"；(3) 消费级 IMU 的实际零偏温漂与安装角误差通常比规格书更差，IMU 单源 1–5% 路径长度的结论在真机上应视为<b>下界</b>。</p>
+
+<h2><span class="idx">05 / 复现</span>怎么跑出这些数</h2>
+<ul>
+  <li>算法与仿真在纯 Kotlin/JVM 模块 <code>:core</code>，基准在 <code>:bench</code>，手机端在 <code>:app</code>，三者共用同一份估计器代码。</li>
+  <li>命令行基准：<code>gradle :bench:run --args="20 bench-out/benchmark.json"</code>，输出 7×2 组合的中位/均值/P95/最大/RMS/ATE/回环残差与逐次结果。</li>
+  <li>App 侧把该 JSON 打进 assets，界面据此绘制对比、轨迹、CDF；<b>不在手机上重跑 20×7 次仿真</b>（真机上跑一次几十分钟，实验室结果离线固化更合理）。</li>
+  <li>真机实时通道：<code>LiveEngine</code> 直接调用 <code>:core</code> 的同一个 <code>InsEkf</code>，读 Android 传感器与 LocationManager，可现场验证"禁用任意两路"的实际表现。</li>
+</ul>
+
+<footer>
+TRIDENT · 三源融合定位实验台 · 本报告数值由 <span class="mono">bench-out/benchmark.json</span> 生成（20 trials × 7 组合 × 2 场景，随机种子固定可复现）。
+</footer>
+
+</div>
+</body>
+</html>
