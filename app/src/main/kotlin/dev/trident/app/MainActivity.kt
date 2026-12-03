@@ -1,6 +1,7 @@
 package dev.trident.app
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -156,12 +157,31 @@ class MainActivity : ComponentActivity() {
             coarse == PackageManager.PERMISSION_GRANTED
     }
 
+    /**
+     * 导出前先问一句"要哪种"：默认是**一个落点一行**的原始轨迹，
+     * 另一种铺到 10 Hz 固定网格（多一列 `interp`，方便与外部真值对齐）。
+     */
+    fun chooseExport(engine: LiveEngine) {
+        val n = engine.current().track.size
+        if (n == 0) return
+        AlertDialog.Builder(this)
+            .setTitle(tr("导出轨迹 CSV", "Export track CSV"))
+            .setItems(
+                arrayOf(
+                    tr("原始落点 · 每步一点（$n 点）", "Raw points · one per step ($n)"),
+                    tr("10 Hz 重采样 · 插值行标 interp=1", "10 Hz grid · interpolated rows flag interp=1")
+                )
+            ) { _, which -> exportTrack(engine, if (which == 0) 0.0 else 10.0) }
+            .setNegativeButton(tr("取消", "Cancel"), null)
+            .show()
+    }
+
     /** 把本次采集写成 CSV 并走系统分享；写盘放到 IO 线程，长轨迹不卡界面 */
-    fun exportTrack(engine: LiveEngine) {
+    fun exportTrack(engine: LiveEngine, resampleHz: Double = 0.0) {
         sharing = true
         // 轨迹是主线程在追加的 ArrayList，**必须先在主线程生成字符串快照**，
         // 再拿快照去 IO 写盘；否则导出线程可能在遍历途中被追加，轻则漏点、重则崩。
-        val csv = runCatching { engine.csv() }.getOrNull()
+        val csv = runCatching { engine.csv(resampleHz) }.getOrNull()
         if (csv == null) {
             sharing = false
             return
@@ -177,7 +197,9 @@ class MainActivity : ComponentActivity() {
                     // 文件名带秒级时间：同一次安装里连续导出两次不会互相覆盖，便于事后对账
                     val stamp = java.text.SimpleDateFormat("HHmmss", java.util.Locale.US)
                         .format(java.util.Date())
-                    val f = File(dir, "trident-track-" + BuildConfig.BUILD_STAMP + "-" + stamp + ".csv")
+                    // 重采样导出带后缀，原始导出沿用旧名，外部脚本不受影响
+                    val suffix = if (resampleHz > 0.0) "-" + resampleHz.toInt() + "hz" else ""
+                    val f = File(dir, "trident-track-" + BuildConfig.BUILD_STAMP + "-" + stamp + suffix + ".csv")
                     f.writeText(csv)
                     FileProvider.getUriForFile(this@MainActivity, packageName + ".fileprovider", f)
                 }.getOrNull()
@@ -411,7 +433,7 @@ private fun Dashboard(data: List<ScenarioData>) {
         Box(Modifier.weight(1f)) {
             when (tab) {
                 0 -> LiveOverview(live, data, runs)
-                1 -> LivePath3D(live, onClear = { engine.clearTrack() }, onExport = { activity?.exportTrack(engine) })
+                1 -> LivePath3D(live, onClear = { engine.clearTrack() }, onExport = { activity?.chooseExport(engine) })
                 2 -> if (fidData != null) MarkerScreen(fidData!!) else MissingPanel()
                 else -> AlgorithmScreen(live, engine, device, ar)
             }

@@ -74,7 +74,9 @@
 - 三维轨迹：颜色 = 时间（可切到水平速度），箭头指行进方向，网格自适应，高度轴自动夸张；
   每走一步落一个点，折返路径不会退化成一条线；绘制前抽稀到 1800 点。
 - 步长标定（5 / 10 / 20 m）写入本地，换人换鞋需重标。
-- CSV 经 `FileProvider` + `ClipData` 分享，不使用 `file://` URI。
+- CSV 经 `FileProvider` + `ClipData` 分享，不使用 `file://` URI。两种形态：原始落点
+  （每步一点，就是测量值）或 10 Hz 网格（多一列 `interp` 标出每个算出来的行）；
+  超过 3 s 的空档写成 `# gap` 行并注明 `turn` / `pause` / `idle`，不悄悄补直线。
 - 退到后台自动停止并落库；导出时若直接回桌面，45 s 兜底收尾。
 - 双语界面、自适应图标（含单色层）、无遥测、无网络请求、云备份关闭。
 
@@ -141,6 +143,7 @@ API 28 模拟器上实测（安装、图标、采集、导出）。
 - [docs/review-report-v1.5.0.md](docs/review-report-v1.5.0.md) — 三轮生产审查
 - [docs/test-record-v1.5.0.md](docs/test-record-v1.5.0.md) — 执行记录与残余风险
 - [docs/test-record-v1.5.1.md](docs/test-record-v1.5.1.md) — 折返轨迹"采不出来"的定位与修复
+- [docs/export-format.md](docs/export-format.md) — CSV 契约：原始 vs 10 Hz、空档原因
 - [docs/field-manual.zh-CN.md](docs/field-manual.zh-CN.md) — 标定、测量、判读、故障对照
 - [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
 

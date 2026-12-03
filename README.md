@@ -84,7 +84,10 @@ milliseconds. `app` is a view over `core`, not a second implementation.
   arrows, adaptive grid, and height exaggeration. A point lands on every step,
   so an out-and-back path stays readable instead of collapsing into one line.
 - Step-length calibration (5 / 10 / 20 m) persisted per device.
-- CSV export through `FileProvider` + `ClipData` (no `file://` URIs).
+- CSV export through `FileProvider` + `ClipData` (no `file://` URIs). Two shapes:
+  raw points (one per step, the measurement) or a 10 Hz grid with an `interp`
+  column flagging every computed row; gaps over 3 s are listed as `# gap` lines
+  with a `turn` / `pause` / `idle` reason instead of being quietly filled.
 - Capture auto-stops when the app leaves the foreground; a 45 s fallback also
   covers "shared a CSV, then pressed Home".
 - Bilingual UI, adaptive launcher icon with a monochrome layer, no telemetry,
@@ -164,6 +167,7 @@ warning above the capture bar. `minSdk` 28 was verified on an API 28 emulator
 - [docs/review-report-v1.5.0.md](docs/review-report-v1.5.0.md) — production review (ZH)
 - [docs/test-record-v1.5.0.md](docs/test-record-v1.5.0.md) — what was executed (ZH)
 - [docs/test-record-v1.5.1.md](docs/test-record-v1.5.1.md) — out-and-back trace bug: cause, fix, numbers (ZH)
+- [docs/export-format.md](docs/export-format.md) — the CSV contract: raw vs 10 Hz, gap reasons (ZH)
 - [docs/field-manual.zh-CN.md](docs/field-manual.zh-CN.md) — operating procedure (ZH)
 - [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
 

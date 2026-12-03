@@ -7,6 +7,44 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 Builds carry a timestamp in `versionName` (`1.5.x#yyyyMMdd-HHmmss`); every
 compile produces a new `versionCode`, so two installs are never ambiguous.
 
+## [1.5.2] — 2026-12-03
+
+Follow-up to the 1.5.1 sampling fix: name the gaps instead of hiding them, and
+give downstream tools a grid they can align to without losing measurements.
+
+### Added
+
+- **Gap ledger.** A stretch with no track point for more than 3 s is recorded as
+  `# gap <t0> <t1> span_s .. dist_m .. reason turn|pause|idle`. Turning in place
+  produces no step event, so the silence is correct — the file now says so
+  instead of leaving the reader to guess. The reason comes from the filter's own
+  yaw delta (not the gyro Z component): a phone held upright turns about its Y
+  axis, so taking Z would label an in-place turn as "standing".
+- **Optional 10 Hz export.** `Export` now asks once: raw points, or a 10 Hz grid
+  with an extra `interp` column. The resampler walks the samples and fills
+  between them, so **every measured point survives byte-identically**
+  (`interp = 0`, 43 of 43 in the test run); it refuses to bridge a gap wider
+  than 3 s rather than drawing a straight line through a turn. Pure arithmetic
+  in `:core` (`TrackResample`), covered by 7 JVM tests.
+- `docs/export-format.md`: the CSV contract, both modes, how to recover the raw
+  trace from the resampled file.
+
+### Changed
+
+- CSV headers gain explicit `# columns` lines; existing rows and field order are
+  untouched, so parsers that skip `#` keep working. Gaps are additive too.
+
+### Verified (emulator, API 34, injected gait)
+
+- Same out-and-back: 42 steps / 19.64 m / 43 points / 43 measured rows in the
+  10 Hz file / `# gap 19.56 27.24 span_s 7.68 dist_m 0.47 reason turn`.
+- The 10 Hz file is 350 rows, 307 of them interpolated; the 7.68 s turn gap is
+  left open with real samples on both sides.
+- Gate: `:core:test` (now 12 tests incl. 7 for the resampler) + `:app:lintDebug`
+  + `:app:assembleRelease` green. APK `1.5.2#20261203-102603` /
+  `versionCode 92197563` / 2.38 MB / SHA-256
+  `0F1E1D9D3994BDEC8C09BF6791D03DB3F4AFBA256E357050BD27D0AC50565194`.
+
 ## [1.5.1] — 2026-12-03
 
 Field report: "walk 10 m forward, come back to the start — the trace does not

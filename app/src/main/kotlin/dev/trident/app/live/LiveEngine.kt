@@ -20,11 +20,13 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import dev.trident.app.data.RunRecord
+import dev.trident.core.csv.TrackResample
 import dev.trident.core.est.InsEkf
 import dev.trident.core.est.PdrEngine
 import dev.trident.core.est.StaticDetector
 import dev.trident.core.math.Quat
 import dev.trident.core.math.Vec3
+import dev.trident.core.math.wrapAngle
 import dev.trident.core.model.ImuSpec
 import java.util.Locale
 import kotlin.math.abs
@@ -36,6 +38,17 @@ import kotlin.math.sin
 
 /** 轨迹点：相对起点的 ENU（z 为相对高程），v 为该时刻水平速度 */
 data class TrackPt(val t: Double, val x: Double, val y: Double, val z: Double, val v: Double)
+
+/**
+ * 轨迹空档：两个落点之间超过 [GAP_S] 没有点。
+ *
+ * 这不是丢数据，而是**如实记录**——原地转身、站着看手机都不会产生步态事件。
+ * `reason` 由这段时间里陀螺转过的角度决定：转过 ≥57° 记 `turn`（转身），
+ * 否则记 `pause`（停顿），采集结束时尾部那段记 `idle`。
+ */
+data class TrackGap(val t0: Double, val t1: Double, val dist: Double, val reason: String) {
+    val span: Double get() = t1 - t0
+}
 
 /** 采集条一句话的来源（文案由 UI 按语言渲染，引擎只给结构化事实） */
 enum class NoteKind { IDLE, CALIBRATING, CALIBRATED, CALIBRATED_WEAK, STOPPED, AUTO_STOPPED, CLEARED, GNSS_OFF, CALIB_RUNNING, CALIB_FAILED }
@@ -79,6 +92,8 @@ data class LiveState(
     val zKind: ZKind = ZKind.NONE,
     /** 本次采集的完整三维轨迹（自由路径，不限形状） */
     val track: List<TrackPt> = emptyList(),
+    /** 落点之间的空档（转身/停顿），导出时逐条写进 CSV 头，避免被当成丢点 */
+    val gaps: List<TrackGap> = emptyList(),
     /** 最近 2.4 s 的加速度模长波形，用于诊断步态检测 */
     val wave: List<Float> = emptyList(),
     val noteKind: NoteKind = NoteKind.IDLE,
@@ -138,6 +153,12 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
     private var origin: Vec3? = null
     private var gnssPos: Vec3? = null
     private var lastEmit = 0.0
+    /** 落点空档台账（转身/停顿），导出时写进 CSV 头 */
+    private val gaps = ArrayList<TrackGap>()
+    /** 距上一个落点累计转过多少弧度：用来区分"转身"和"站着" */
+    private var gapYaw = 0.0
+    /** 上一帧滤波航向，用来累加"转过多少"，不依赖手机是竖持还是平放 */
+    private var gapYawPrev = 0.0
     /** 上一次步态事件时刻；超过 1 s 没有新步，就必须把速度拉回 0 */
     private var lastStepT = Double.NaN
     /** PDR 积分位置：每一步按"步长 + 航向"直接推进，作为位置级观测拉回滤波器 */
@@ -319,6 +340,9 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         yawFlip = 1.0
         yawRejects = 0
         track.clear()
+        gaps.clear()
+        gapYaw = 0.0
+        gapYawPrev = ekf.yaw
         waveHead = 0
         java.util.Arrays.fill(wave, 0f)
         // 起点即原点：本次采集的位移一律相对按下"开始采集"时的位置
@@ -498,6 +522,14 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         // 一步没走、但确实录了一段时间的会话（现场常用来验证 GNSS/视觉链路）也留一个终点，
         // 让「最近采集」里能看到"0 m / 6 s"这样一条有据可查的记录，而不是什么都没有。
         if (calibrated && track.size == 1 && nowT() >= 2.0) record(nowT(), force = true)
+        // 收尾那段也算空档：按下结束前一直站着，末点之后就是"没数据"，不能当丢点
+        val tail = track.lastOrNull()
+        if (tail != null && gaps.size < MAX_GAPS) {
+            val end = nowT()
+            if (end - tail.t >= GAP_S && end > tail.t) {
+                gaps.add(TrackGap(tail.t, end, 0.0, "idle"))
+            }
+        }
         sm.unregisterListener(this)
         runCatching { lm.removeUpdates(this) }
         runCatching { lm.unregisterGnssStatusCallback(gnssCb) }
@@ -545,6 +577,7 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
             x = pdrX - trackBaseX, y = pdrY - trackBaseY,
             z = zSm, zKind = zKind,
             track = track.toList(),
+            gaps = gaps.toList(),
             wave = waveOrdered(),
             yawDeg = Math.toDegrees(ekf.yaw),
             speed = ekf.v.hNorm(),
@@ -585,6 +618,9 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
     fun clearTrack() {
         engine.post {
             track.clear()
+            gaps.clear()
+            gapYaw = 0.0
+            gapYawPrev = ekf.yaw
             trackBaseX = ekf.p.x
             trackBaseY = ekf.p.y
             pdrX = ekf.p.x
@@ -611,6 +647,17 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         val last = track.lastOrNull()
         val d = if (last == null) Double.MAX_VALUE else hypot(x - last.x, y - last.y)
         if (force || last == null || d >= 0.35 || (t - last.t >= 0.5 && d >= 0.05)) {
+            // 上一段空档先记账：连续 3 s 没有落点，说明这段时间要么在转身、要么在站着
+            if (last != null && t - last.t >= GAP_S && gaps.size < MAX_GAPS) {
+                gaps.add(
+                    TrackGap(
+                        t0 = last.t, t1 = t, dist = d,
+                        reason = if (abs(gapYaw) >= TURN_RAD) "turn" else "pause"
+                    )
+                )
+            }
+            gapYaw = 0.0
+            gapYawPrev = ekf.yaw
             // 长测时按二分抽稀，保住形状又不让 10 Hz 重组被上万点拖慢
             if (track.size >= MAX_POINTS) {
                 val kept = ArrayList<TrackPt>(track.size / 2 + 1)
@@ -686,6 +733,11 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         val t = now - t0
 
         ekf.predict(lastGyro, lastAcc, dt)
+        // 记下这段没落点的时间里转了多少：转身和站着都空档，靠它区分。
+        // 用"滤波航向的逐帧增量"而不是陀螺 z 轴：手机竖持转身时转轴是设备的 Y，
+        // 平放时才是 Z，取分量会把竖持的原地转身误判成"站着"。
+        gapYaw += abs(wrapAngle(ekf.yaw - gapYawPrev))
+        gapYawPrev = ekf.yaw
 
         val accNorm = lastAcc.norm()
         val gyroNorm = lastGyro.norm()
@@ -856,8 +908,15 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         )
     }
 
-    /** 导出 CSV：时间 / 东 / 北 / 高 / 水平速度，首几行是本次采集的元信息 */
-    fun csv(): String {
+    /**
+     * 导出 CSV。
+     *
+     * [resampleHz] = 0（默认）时一行一个**真实落点**，列是
+     * `t_s,east_m,north_m,up_m,speed_mps`。
+     * [resampleHz] > 0 时铺到该频率的固定网格上，多一列 `interp`：1 表示这行是插出来的，
+     * 0 表示踩着真实落点。**默认导出不变**，契约只增不改（新行全在 `#` 注释里）。
+     */
+    fun csv(resampleHz: Double = 0.0): String {
         val s = snapshot
         val pts = s.track
         val sb = StringBuilder()
@@ -873,7 +932,35 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
             .append("  emit_hz ").append(fmt(if (pts.size >= 2) emitCount / (pts.last().t - pts.first().t).coerceAtLeast(0.5) else 0.0, 1))
             .append("  points ").append(pts.size)
             .append("  sample_rule \"step>=0.35m or 0.5s\"").append('\n')
-        sb.append("t_s,east_m,north_m,up_m,speed_mps\n")
+        // 空档台账：转身/停顿不是丢点，写清楚起止、跨了多少米、为什么
+        for (g in s.gaps) {
+            sb.append("# gap ").append(fmt(g.t0, 2)).append(' ').append(fmt(g.t1, 2))
+                .append("  span_s ").append(fmt(g.span, 2))
+                .append("  dist_m ").append(fmt(g.dist, 2))
+                .append("  reason ").append(g.reason).append('\n')
+        }
+        if (resampleHz > 0.0) {
+            val rows = TrackResample.resample(
+                pts.map { TrackResample.Pt(it.t, it.x, it.y, it.z, it.v) }, resampleHz
+            )
+            val interp = rows.count { it.interp }
+            sb.append("# resample_hz ").append(fmt(resampleHz, 1))
+                .append("  rows ").append(rows.size)
+                .append("  interpolated ").append(interp)
+                .append("  measured ").append(rows.size - interp)
+                .append("  note \"interp=1 is computed, not measured\"").append('\n')
+            sb.append("# columns t_s,east_m,north_m,up_m,speed_mps,interp\n")
+            for (r in rows) {
+                sb.append(fmt(r.t, 3)).append(',')
+                    .append(fmt(r.x, 4)).append(',')
+                    .append(fmt(r.y, 4)).append(',')
+                    .append(fmt(r.z, 3)).append(',')
+                    .append(fmt(r.v, 3)).append(',')
+                    .append(if (r.interp) '1' else '0').append('\n')
+            }
+            return sb.toString()
+        }
+        sb.append("# columns t_s,east_m,north_m,up_m,speed_mps\n")
         for (q in pts) {
             sb.append(fmt(q.t, 3)).append(',')
                 .append(fmt(q.x, 4)).append(',')
@@ -889,6 +976,15 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
     companion object {
         /** 单次采集最多保留的轨迹点；超过就二分抽稀，保证 10 Hz 界面重组不卡 */
         private const val MAX_POINTS = 12000
+
+        /** 两次落点之间超过这么久没有点，就记一条空档 */
+        private const val GAP_S = 3.0
+
+        /** 空档期间转过约 57° 以上，判为"转身"而不是"站着" */
+        private const val TURN_RAD = 1.0
+
+        /** 空档台账上限：一小时慢走也就几十条，200 足够且不会撑爆 CSV 头 */
+        private const val MAX_GAPS = 200
 
         fun enabledCount(imu: Boolean, gnss: Boolean, vision: Boolean) =
             (if (imu) 1 else 0) + (if (gnss) 1 else 0) + (if (vision) 1 else 0)
