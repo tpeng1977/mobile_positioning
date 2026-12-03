@@ -239,10 +239,12 @@ private fun Dashboard(data: List<ScenarioData>) {
 
     /** 统一停止入口：停止 + 落历史，手动和自动走同一条路 */
     val stopAndSave: (Boolean) -> Unit = { auto ->
-        engine.stop(auto)
-        engine.runRecord()?.let {
-            Prefs.addRun(ctx, it)
-            runs = Prefs.history(ctx)
+        // stop 是异步的（收尾跑在引擎线程），等它把最后一个点和摘要都定下来再落历史
+        engine.stop(auto) {
+            engine.runRecord()?.let {
+                Prefs.addRun(ctx, it)
+                runs = Prefs.history(ctx)
+            }
         }
     }
 
@@ -299,7 +301,7 @@ private fun Dashboard(data: List<ScenarioData>) {
     DisposableEffect(engine) {
         engine.onState = { live = it }
         live = engine.current()
-        onDispose { engine.stop() }
+        onDispose { engine.close() }
     }
     // 视觉开关在运行中即时生效（开 → 起 ARCore 会话；关 → 释放）
     LaunchedEffect(vision, live.running) {

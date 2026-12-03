@@ -80,7 +80,9 @@ milliseconds. `app` is a view over `core`, not a second implementation.
 
 - Free-path capture: the start point is the origin, any path shape works
   (out-and-back, loops, stairs).
-- 3D track with speed colouring, adaptive grid, and height exaggeration.
+- 3D track with time-gradient colouring (switchable to speed), direction
+  arrows, adaptive grid, and height exaggeration. A point lands on every step,
+  so an out-and-back path stays readable instead of collapsing into one line.
 - Step-length calibration (5 / 10 / 20 m) persisted per device.
 - CSV export through `FileProvider` + `ClipData` (no `file://` URIs).
 - Capture auto-stops when the app leaves the foreground; a 45 s fallback also
@@ -145,9 +147,11 @@ warning above the capture bar. `minSdk` 28 was verified on an API 28 emulator
   on a tape first.
 - ARCore runs at 33 Hz on purpose (power); fast turns and weak texture still
   need a physical Pixel to judge.
-- Track points are appended from the sensor callback on the main thread; under
-  heavy recomposition the spacing thins (first/last point preserved). Moving
-  the append to the sensor thread is a structural change not yet made.
+- Track points are appended on the engine thread as steps are detected, not on
+  the UI publish tick, so a slow frame cannot thin the trace. Sampling is
+  event-timed: one point per step (≥ 0.35 m), plus one every 0.5 s while moving
+  slowly. Going out and coming back therefore yields ~2× the steps in points,
+  and intervals stay at one step (~0.7–0.9 s), not one UI frame.
 - No foreground service: background capture is not supported. Leaving the app
   stops the run and saves it.
 - `android.hardware.camera.ar required=true` blocks Play distribution to
@@ -159,6 +163,7 @@ warning above the capture bar. `minSdk` 28 was verified on an API 28 emulator
 - [docs/experiment-report.html](docs/experiment-report.html) — full results (ZH)
 - [docs/review-report-v1.5.0.md](docs/review-report-v1.5.0.md) — production review (ZH)
 - [docs/test-record-v1.5.0.md](docs/test-record-v1.5.0.md) — what was executed (ZH)
+- [docs/test-record-v1.5.1.md](docs/test-record-v1.5.1.md) — out-and-back trace bug: cause, fix, numbers (ZH)
 - [docs/field-manual.zh-CN.md](docs/field-manual.zh-CN.md) — operating procedure (ZH)
 - [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
 

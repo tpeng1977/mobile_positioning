@@ -71,7 +71,8 @@
 ### App 要点
 
 - 自由路径采集：起点即原点，折返、绕圈、上下楼都可以。
-- 三维轨迹：颜色 = 水平速度，网格自适应，高度轴自动夸张；绘制前抽稀到 1800 点。
+- 三维轨迹：颜色 = 时间（可切到水平速度），箭头指行进方向，网格自适应，高度轴自动夸张；
+  每走一步落一个点，折返路径不会退化成一条线；绘制前抽稀到 1800 点。
 - 步长标定（5 / 10 / 20 m）写入本地，换人换鞋需重标。
 - CSV 经 `FileProvider` + `ClipData` 分享，不使用 `file://` URI。
 - 退到后台自动停止并落库；导出时若直接回桌面，45 s 兜底收尾。
@@ -127,8 +128,9 @@ API 28 模拟器上实测（安装、图标、采集、导出）。
   场景会更差，报告中的数字应视为乐观边界。
 - 未标定步长在 1.5–10 m 量程有 ±10~15% 系统差，现场先做一次钢卷尺标定。
 - ARCore 有意降到 33 Hz 省电；快速转向/弱纹理下的跟踪质量仍需 Pixel 复测。
-- 轨迹落点由主线程传感器回调驱动：主线程被重绘压住时落点会变稀（首尾由补末点保住）；
-  移到传感器线程属结构性改动，尚未做。
+- 轨迹点由引擎线程在识别到"一步"时落点，不再挂在界面发布节拍上，掉帧压不稀轨迹。
+  采样按事件时间：每步一点（位移 ≥0.35 m），慢走每 0.5 s 补一点；折返一趟的点数约为步数，
+  间隔是"一步"（约 0.7~0.9 s），不是"一帧"。
 - 没有前台服务：不支持后台续采，切后台即停止并落库。
 - `android.hardware.camera.ar required=true` 会挡 Play 对非 ARCore 设备的分发；侧载不受影响。
 
@@ -138,6 +140,7 @@ API 28 模拟器上实测（安装、图标、采集、导出）。
 - [docs/experiment-report.html](docs/experiment-report.html) — 完整实验数据与假设
 - [docs/review-report-v1.5.0.md](docs/review-report-v1.5.0.md) — 三轮生产审查
 - [docs/test-record-v1.5.0.md](docs/test-record-v1.5.0.md) — 执行记录与残余风险
+- [docs/test-record-v1.5.1.md](docs/test-record-v1.5.1.md) — 折返轨迹"采不出来"的定位与修复
 - [docs/field-manual.zh-CN.md](docs/field-manual.zh-CN.md) — 标定、测量、判读、故障对照
 - [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
 

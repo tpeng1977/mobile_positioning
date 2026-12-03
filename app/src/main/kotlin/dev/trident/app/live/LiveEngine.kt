@@ -14,6 +14,8 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -109,7 +111,7 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
 
     /** 个人步长（米），0 表示按 Weinberg 自动估计 */
     private var fixedStep = 0.0
-    private var calibTarget = 0.0
+    @Volatile private var calibTarget = 0.0
 
     private var calibN = 0
     private var accSum = Vec3.ZERO
@@ -128,6 +130,8 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
     private var travelled = 0.0
     private var imuCount = 0
     private var rateT = 0.0
+    /** 状态发布次数：用来核对"轨迹点是不是被界面拖稀了"，导出 CSV 时写进头几行 */
+    private var emitCount = 0
     private var gnssFixes = 0
     private var gnssAcc = 0.0
     private var gnssSats = 0
@@ -142,7 +146,7 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
     private var lastGyro = Vec3.ZERO
     private var lastAcc = Vec3.ZERO
     private var noteKind = NoteKind.IDLE
-    private var active = false
+    @Volatile private var active = false
 
     // ---- 三维轨迹（自由路径，任意形状）----
     private val track = ArrayList<TrackPt>()
@@ -151,7 +155,7 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
     private var zSm = 0.0
     private var zAlt0 = Double.NaN
     private var zKind = ZKind.NONE
-    private var hasPressure = false
+    @Volatile private var hasPressure = false
 
     // ---- 步态波形（最近 2.4 s，100 Hz）----
     private val wave = FloatArray(240)
@@ -159,9 +163,9 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
 
     // ---- 视觉通道（ARCore VIO）----
     private var arcore: ArCoreSource? = null
-    private var vioRequested = false
-    private var vioKind = VioKind.OFF
-    private var vioDetail = ""
+    @Volatile private var vioRequested = false
+    @Volatile private var vioKind = VioKind.OFF
+    @Volatile private var vioDetail = ""
     private var vioDist = 0.0
     private var vioUpdates = 0
     private var vioSamples = 0
@@ -172,7 +176,22 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
     private var yawRejects = 0
     private var camRetry = 0
     private var lastVioT = 0.0
-    private val main = android.os.Handler(Looper.getMainLooper())
+    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * 采集线程：50/100 Hz 的 IMU 回调、PDR/ESKF、轨迹落点全部在这一条线程上串行执行。
+     * 早前这些都跑在主线程，界面每重组一帧（1080p 三维画布约 0.3–1.5 s）就会把传感器
+     * 事件整段憋住，轨迹点于是变成"一秒一下、一次跨两三步"——这就是采样间隔看起来很大的原因。
+     */
+    private val engineThread = HandlerThread("trident-engine").apply { start() }
+    private val engine = Handler(engineThread.looper)
+    /** 状态快照：引擎线程写、主线程读，读到的一定是完整的一份 */
+    @Volatile private var snapshot: LiveState = LiveState()
+    private val publishScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val publishTick = Runnable {
+        publishScheduled.set(false)
+        onState?.invoke(snapshot)
+    }
 
     /** 卫星视图：只数"参与解算"的卫星，这是 GNSS 质量卡最实在的一列 */
     private val gnssCb: GnssStatus.Callback = object : GnssStatus.Callback() {
@@ -208,34 +227,44 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
 
     /** 设置个人步长（0 = 恢复自动估计）；下一次开始采集生效 */
     fun setFixedStep(v: Double) {
-        fixedStep = v
         dev.trident.app.data.Prefs.setFixedStep(ctx, v)
-        emit(force = true)
+        engine.post {
+            fixedStep = v
+            emit()
+        }
     }
 
     /** 开始一次步长标定：走完 d 米后调用 finishCalib() */
     fun startCalib(d: Double) {
         calibTarget = d
         start(withVision = false)
-        noteKind = NoteKind.CALIB_RUNNING
-        emit(force = true)
+        engine.post {
+            noteKind = NoteKind.CALIB_RUNNING
+            emit()
+        }
     }
 
     /** 结束标定：步长 = 目标距离 / 步数；步数太少返回 null */
     fun finishCalib(): Double? {
-        val n = steps
+        val n = snapshot.steps
         val d = calibTarget
         stop()
-        calibTarget = 0.0
         if (d <= 0.0 || n < 5) {
-            noteKind = NoteKind.CALIB_FAILED
-            emit(force = true)
+            engine.post {
+                calibTarget = 0.0
+                noteKind = NoteKind.CALIB_FAILED
+                emit()
+            }
             return null
         }
         val len = (d / n).coerceIn(0.30, 1.20)
-        setFixedStep(len)
-        noteKind = NoteKind.CALIBRATED
-        emit(force = true)
+        engine.post {
+            calibTarget = 0.0
+            fixedStep = len
+            dev.trident.app.data.Prefs.setFixedStep(ctx, len)
+            noteKind = NoteKind.CALIBRATED
+            emit()
+        }
         return len
     }
 
@@ -244,8 +273,16 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         // 已经在跑就别再注册一遍传感器：重复 registerListener 会让采样事件翻倍，
         // 后续 stop 也只能摘掉一次，等于把监听器永远留在系统里。
         if (active) return
+        active = true
+        engine.post { startOnEngine(withVision) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startOnEngine(withVision: Boolean) {
+        // 按下开始后又立刻结束：这条任务已经过期，别再注册传感器
+        if (!active) return
         // 上一轮如果还挂着 ARCore 会话（异常路径没走到 detach），先释放再开新的一段
-        if (arcore != null) detachVision()
+        if (arcore != null) main.post { detachVision() }
         active = true
         ekf = InsEkf(spec = ImuSpec.CONSUMER)
         pdr = PdrEngine(0.45, fixedStep = fixedStep)
@@ -265,6 +302,10 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         travelled = 0.0
         imuCount = 0
         rateT = 0.0
+        emitCount = 0
+        // 上一段采集的发布节拍必须清掉：t 从 0 重新计时，若留着旧值，
+        // 新一段头几十秒会被 "t - lastEmit >= 0.1" 一直判假，界面看着像卡死
+        lastEmit = 0.0
         gnssFixes = 0
         gnssAcc = 0.0
         gnssSats = 0
@@ -291,29 +332,30 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         noteKind = NoteKind.CALIBRATING
 
         sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-            sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, engine)
         }
         sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
-            sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, engine)
         }
         // 气压计提供相对高程，让轨迹真正是三维的（没有气压计则退回 GNSS 高程）
         sm.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let { p ->
             hasPressure = true
             zKind = ZKind.BARO
-            sm.registerListener(this, p, SensorManager.SENSOR_DELAY_UI)
+            sm.registerListener(this, p, SensorManager.SENSOR_DELAY_UI, engine)
         }
 
         if (canGnss()) {
             runCatching {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, engine.looper)
             }
             // 卫星数只有 GnssStatus 给得准：Location.extras 里的 satellites 在多数机型上是空的
-            // 第二个参数是 Handler（不是 Looper），必须显式给主线程 Handler
-            runCatching { lm.registerGnssStatusCallback(gnssCb, android.os.Handler(Looper.getMainLooper())) }
+            // 第二个参数是 Handler（不是 Looper），必须显式给引擎线程
+            runCatching { lm.registerGnssStatusCallback(gnssCb, engine) }
         }
         vioRequested = withVision
-        if (withVision) attachVision() else vioKind = VioKind.OFF
-        emit(force = true)
+        // 相机/权限必须在主线程发起；采样本体留在引擎线程
+        if (withVision) main.post { attachVision() } else vioKind = VioKind.OFF
+        emit()
     }
 
     /** 运行中开关视觉通道。 */
@@ -321,7 +363,7 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         if (on == vioRequested) return
         vioRequested = on
         if (on) attachVision() else detachVision()
-        emit(force = true)
+        engine.post { emit() }
     }
 
     private fun ensureCamera(): Boolean {
@@ -347,8 +389,8 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         camRetry = 0
         val src = arcore ?: ArCoreSource(ctx).also { arcore = it }
         src.onStatus = { code, detail ->
-            // ARCore 回调在它自己的线程上：状态字段统一在主线程写，避免读到半更新的值
-            main.post {
+            // ARCore 回调在它自己的线程上：状态字段与 emit 都挪回引擎线程，和传感器串行
+            engine.post {
                 // 已经关掉视觉还想"补发"状态（例如 stop() 后的 "off"）就不要写回界面，
                 // 否则刚显示"已停止"的通道会被迟到的回调改成"出错"。
                 if (!vioRequested && code != "off") return@post
@@ -366,7 +408,8 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
                 emit()
             }
         }
-        src.onSample = { s -> main.post { onVio(s) } }
+        // 视觉增量也进同一条线程：ESKF 的写入必须和 IMU 回调串行，否则是数据竞争
+        src.onSample = { s -> engine.post { onVio(s) } }
         vioKind = VioKind.STARTING
         src.start()
     }
@@ -427,19 +470,37 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         return r
     }
 
-    fun stop(auto: Boolean = false) {
+    /**
+     * 结束采集。真正的收尾（补最后一个点、摘监听、落历史）在引擎线程上做，
+     * 做完再回主线程释放相机并回调 [onDone]——调用方拿到回调时状态已经定格。
+     */
+    fun stop(auto: Boolean = false, onDone: (() -> Unit)? = null) {
+        if (!active) {
+            if (onDone != null) main.post(onDone)
+            return
+        }
+        active = false
+        engine.post {
+            stopOnEngine(auto)
+            main.post {
+                detachVision()
+                vioRequested = false
+                vioKind = VioKind.OFF
+                emit()
+                onDone?.invoke()
+            }
+        }
+    }
+
+    private fun stopOnEngine(auto: Boolean) {
         // 先把停止瞬间的位置补进轨迹，否则最后几步会丢在采样间隔里
-        if (active && calibrated) record(nowT())
+        if (calibrated) record(nowT())
         // 一步没走、但确实录了一段时间的会话（现场常用来验证 GNSS/视觉链路）也留一个终点，
         // 让「最近采集」里能看到"0 m / 6 s"这样一条有据可查的记录，而不是什么都没有。
-        if (active && calibrated && track.size == 1 && nowT() >= 2.0) record(nowT(), force = true)
-        active = false
+        if (calibrated && track.size == 1 && nowT() >= 2.0) record(nowT(), force = true)
         sm.unregisterListener(this)
         runCatching { lm.removeUpdates(this) }
         runCatching { lm.unregisterGnssStatusCallback(gnssCb) }
-        detachVision()
-        vioRequested = false
-        vioKind = VioKind.OFF
         // 标定被打断（用户按了采集条的"结束"而不是"结束标定"）时要把目标清掉，
         // 否则算法页会永远停在"标定中"，步数一直往上跳。
         val abortedCalib = calibTarget > 0.0
@@ -449,18 +510,32 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
             auto -> NoteKind.AUTO_STOPPED
             else -> NoteKind.STOPPED
         }
-        emit(force = true)
+        emit()
+    }
+
+    /** 释放引擎线程：Activity 销毁时调用，已经排队的收尾任务会先跑完 */
+    fun close() {
+        stop()
+        engineThread.quitSafely()
     }
 
     private fun nowT(): Double = if (t0 > 0.0) SystemClock.elapsedRealtimeNanos() / 1e9 - t0 else 0.0
 
-    private fun emit(force: Boolean = false) {
+    /**
+     * 发布一帧状态。只在引擎线程调用；状态做成不可变快照再丢给主线程，
+     * 主线程来不及处理时后一帧直接覆盖前一帧，绝不排队堆积。
+     */
+    private fun emit() {
         if (active && calibrated) record(nowT())
-        onState?.invoke(current())
+        emitCount++
+        snapshot = buildState()
+        if (publishScheduled.compareAndSet(false, true)) main.post(publishTick)
     }
 
-    /** 当前状态快照：界面首次加载、语言切换后重绘都用它 */
-    fun current(): LiveState {
+    /** 最近一次发布的快照：跨线程只读这一份，不会读到写了一半的轨迹 */
+    fun current(): LiveState = snapshot
+
+    private fun buildState(): LiveState {
         return LiveState(
             running = active,
             calibrated = calibrated,
@@ -508,32 +583,34 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
 
     /** 清空轨迹：以当前位置为新原点重新计数，运行中也能直接重来 */
     fun clearTrack() {
-        track.clear()
-        trackBaseX = ekf.p.x
-        trackBaseY = ekf.p.y
-        pdrX = ekf.p.x
-        pdrY = ekf.p.y
-        zSm = 0.0
-        zAlt0 = Double.NaN
-        travelled = 0.0
-        // pdr.stepCount 是累计值，清空后要减去当前值，否则"0 m 却 8 步"
-        stepBase = pdr.stepCount
-        steps = 0
-        noteKind = NoteKind.CLEARED
-        emit(force = true)
+        engine.post {
+            track.clear()
+            trackBaseX = ekf.p.x
+            trackBaseY = ekf.p.y
+            pdrX = ekf.p.x
+            pdrY = ekf.p.y
+            zSm = 0.0
+            zAlt0 = Double.NaN
+            travelled = 0.0
+            // pdr.stepCount 是累计值，清空后要减去当前值，否则"0 m 却 8 步"
+            stepBase = pdr.stepCount
+            steps = 0
+            noteKind = NoteKind.CLEARED
+            emit()
+        }
     }
 
     /**
-     * 轨迹落点：位移超过 0.35 m 落一点；长时间停留（≥1 s）也要求真走过 0.15 m，
-     * 既保证曲线形状（转弯处天然变密），又不会把静止抖动画成来回折线。
+     * 轨迹落点：一步一个点（位移 ≥0.35 m）；慢走或小碎步时按 0.5 s 兜底，
+     * 只要这段时间真走过 0.05 m 就落一点，避免"十米路只画出七八个点"。
+     * 静止抖动仍被 0.05 m 的门槛挡住，不会把站着不动画成来回折线。
      */
     private fun record(t: Double, force: Boolean = false) {
         val x = pdrX - trackBaseX
         val y = pdrY - trackBaseY
         val last = track.lastOrNull()
         val d = if (last == null) Double.MAX_VALUE else hypot(x - last.x, y - last.y)
-        // 静止抖动不应进折线：时间兜底也要走过 0.15 m 才算一次真实移动
-        if (force || last == null || d >= 0.35 || (t - last.t >= 1.0 && d >= 0.15)) {
+        if (force || last == null || d >= 0.35 || (t - last.t >= 0.5 && d >= 0.05)) {
             // 长测时按二分抽稀，保住形状又不让 10 Hz 重组被上万点拖慢
             if (track.size >= MAX_POINTS) {
                 val kept = ArrayList<TrackPt>(track.size / 2 + 1)
@@ -560,6 +637,7 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
     }
 
     override fun onSensorChanged(e: SensorEvent) {
+        if (!active) return
         val now = e.timestamp / 1e9
         if (t0 == 0.0) t0 = now
         when (e.sensor.type) {
@@ -627,6 +705,9 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
             val s = kotlin.math.sin(ekf.yaw)
             pdrX += c * ev.length
             pdrY += s * ev.length
+            // 轨迹点跟着"步"落，不跟界面发布落：传感器事件可能成批到达
+            //（一次回调里塞进好几个样本），按发布节拍落点会把同一批里的几步并成一点。
+            record(t)
             // 滤波器位置跟随 PDR，保持内部一致（GNSS 只用来定绝对原点与速度，不逐帧拽位置）
             ekf.p = Vec3(pdrX, pdrY, ekf.p.z)
 
@@ -676,13 +757,13 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
         calibrated = true
         gyroBias = g.norm()
         noteKind = if (calibWeak) NoteKind.CALIBRATED_WEAK else NoteKind.CALIBRATED
-        emit(force = true)
+        emit()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onLocationChanged(location: Location) {
-        if (!calibrated) return
+        if (!active || !calibrated) return
         if (!location.latitude.isFinite() || !location.longitude.isFinite()) return
         val east = location.longitude * 111320.0 * cos(Math.toRadians(location.latitude))
         val north = location.latitude * 110540.0
@@ -735,58 +816,65 @@ class LiveEngine(private val ctx: Context) : SensorEventListener, LocationListen
 
     /** 传感器自检：语言无关的 key + 是否可用 + 纯数值 */
     fun health(): List<Health> {
-        val imu = imuCount > 0 && rateT > 0.0
+        val s = snapshot
+        val imu = s.imuHz > 0.0
         return listOf(
-            Health("accel", hasAccel(), if (imu) fmt(imuCount.toDouble() / rateT, 0) + " Hz" else ""),
-            Health("gyro", hasGyro(), if (calibrated) fmt(gyroBias, 4) + " rad/s" else ""),
+            Health("accel", hasAccel(), if (imu) fmt(s.imuHz, 0) + " Hz" else ""),
+            Health("gyro", hasGyro(), if (s.calibrated) fmt(s.gyroBias, 4) + " rad/s" else ""),
             Health("baro", hasPressure, ""),
-            Health("gnss", canGnss(), if (gnssFixes > 0) gnssFixes.toString() else ""),
+            Health("gnss", canGnss(), if (s.gnssFixes > 0) s.gnssFixes.toString() else ""),
             Health("camera", canCamera(), ""),
-            Health("vision", vioKind == VioKind.TRACKING, "")
+            Health("vision", s.vioKind == VioKind.TRACKING, "")
         )
     }
 
-    /** 本次采集的摘要，用于"最近采集"历史 */
+    /** 本次采集的摘要，用于"最近采集"历史；stop(onDone) 回调里调用，状态已定格 */
     fun runRecord(): RunRecord? {
+        val s = snapshot
+        val pts = s.track
         // 一步都没走的采集也算一次会话（例如只验证 GNSS/视觉链路），
         // 但完全没动过（<0.5 m 且 <3 s）的不进历史，免得列表被空记录刷满。
-        if (track.size < 2) return null
-        if (steps <= 0 && travelled < 0.5 && nowT() < 2.0) return null
-        val f = track.first()
-        val l = track.last()
+        if (pts.size < 2) return null
+        if (s.steps <= 0 && s.travelled < 0.5 && s.runSec < 2.0) return null
+        val f = pts.first()
+        val l = pts.last()
         val chord = hypot(l.x - f.x, l.y - f.y)
         var zmin = Double.MAX_VALUE
         var zmax = -Double.MAX_VALUE
-        for (q in track) {
+        for (q in pts) {
             if (q.z < zmin) zmin = q.z
             if (q.z > zmax) zmax = q.z
         }
         return RunRecord(
             stamp = System.currentTimeMillis(),
             chord = chord,
-            dist = travelled,
+            dist = s.travelled,
             dz = zmax - zmin,
-            steps = steps,
-            stepLen = pdr.lastLength,
-            dur = (nowT() - f.t).coerceAtLeast(0.0)
+            steps = s.steps,
+            stepLen = s.stepLen,
+            dur = (l.t - f.t).coerceAtLeast(0.0)
         )
     }
 
     /** 导出 CSV：时间 / 东 / 北 / 高 / 水平速度，首几行是本次采集的元信息 */
     fun csv(): String {
+        val s = snapshot
+        val pts = s.track
         val sb = StringBuilder()
         sb.append("# TRIDENT free-path track export\n")
         sb.append("# version ").append(dev.trident.app.BuildConfig.VERSION_NAME)
             .append("  build ").append(dev.trident.app.BuildConfig.BUILD_STAMP).append('\n')
         sb.append("# device ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
             .append("  api ").append(Build.VERSION.SDK_INT).append('\n')
-        sb.append("# steps ").append(steps).append("  step_len_m ").append(fmt(pdr.lastLength, 3))
-            .append("  step_mode ").append(if (fixedStep > 0.0) fmt(fixedStep, 3) else "auto")
-            .append("  path_m ").append(fmt(travelled, 5)).append('\n')
-        sb.append("# imu_hz ").append(fmt(if (rateT > 0.0) imuCount.toDouble() / rateT else 0.0, 1))
-            .append("  points ").append(track.size).append('\n')
+        sb.append("# steps ").append(s.steps).append("  step_len_m ").append(fmt(s.stepLen, 3))
+            .append("  step_mode ").append(if (s.fixedStep > 0.0) fmt(s.fixedStep, 3) else "auto")
+            .append("  path_m ").append(fmt(s.travelled, 5)).append('\n')
+        sb.append("# imu_hz ").append(fmt(s.imuHz, 1))
+            .append("  emit_hz ").append(fmt(if (pts.size >= 2) emitCount / (pts.last().t - pts.first().t).coerceAtLeast(0.5) else 0.0, 1))
+            .append("  points ").append(pts.size)
+            .append("  sample_rule \"step>=0.35m or 0.5s\"").append('\n')
         sb.append("t_s,east_m,north_m,up_m,speed_mps\n")
-        for (q in track) {
+        for (q in pts) {
             sb.append(fmt(q.t, 3)).append(',')
                 .append(fmt(q.x, 4)).append(',')
                 .append(fmt(q.y, 4)).append(',')

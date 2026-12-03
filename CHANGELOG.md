@@ -4,8 +4,56 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Builds carry a timestamp in `versionName` (`1.5.0#yyyyMMdd-HHmmss`); every
+Builds carry a timestamp in `versionName` (`1.5.x#yyyyMMdd-HHmmss`); every
 compile produces a new `versionCode`, so two installs are never ambiguous.
+
+## [1.5.1] — 2026-12-03
+
+Field report: "walk 10 m forward, come back to the start — the trace does not
+come out, and the sample interval looks too coarse." Two independent causes.
+
+### Fixed
+
+- **Sensor callbacks ran on the main thread.** `LiveEngine` registered its
+  listeners with no handler, so every IMU sample queued behind Compose
+  recomposition and the 3D canvas. `adb logcat` during a capture showed
+  `Skipped 44/55/57/91 frames` and `Davey! duration=740–1622ms`: one frame per
+  0.7–1.6 s. Sensors, GNSS, GNSS status and VIO deltas now run on a dedicated
+  `HandlerThread("trident-engine")`; UI reads an immutable, coalesced snapshot,
+  so a late frame is overwritten instead of queued.
+- **Track points were tied to the UI publish tick.** A point was appended only
+  inside `emit()`, which is gated at 10 Hz of *sensor* time — and sensor
+  batches, plus the stalled main thread, turned 50 Hz input into a 1–3 Hz
+  publish rate. Points now land in the step handler right after `pdrX/pdrY`
+  advance, using the event timestamp; `emit()` keeps a 0.5 s / 0.05 m fallback
+  for slow walking only.
+- **`lastEmit` was not reset between captures.** The second and later captures
+  of a session inherited the previous run's publish clock, so `t - lastEmit >=
+  0.1` stayed false for the first tens of seconds: the HUD looked frozen and
+  `emit_hz` read 0.8 even though points were fine. Reset in `startOnEngine()`.
+
+### Changed
+
+- Live 3D track colours by **time** (teal → amber) instead of speed, with a
+  `Colour: time / speed` button; nine V-shaped arrows show travel direction.
+  An out-and-back path is now two distinguishable legs instead of one
+  overlapping line.
+- CSV header gained `emit_hz` (publish rate) next to `imu_hz` (input rate) —
+  the ratio is the fastest way to tell "sensor starved" from "publish starved".
+
+### Verified (emulator, API 34, injected gait)
+
+- 21 steps out, 3.14 s in-place turn, 21 steps back: **42 steps / 19.64 m /
+  43 points / 0:46**, `imu_hz 50.0`, `emit_hz 10.1`, point spacing 0.80–0.96 s
+  (one per step), return-leg endpoint offset 1.47 m.
+- Before the fix the same input gave 25 points at 1.0–2.0 s spacing, with 1.4 m
+  jumps (3 steps merged into one point).
+- Gate: `:core:test` + `:app:lintDebug` + `:app:assembleRelease` green.
+  APK `1.5.1#20261203-093045` / `versionCode 92194245` / 2.38 MB / SHA-256
+  `60A1DE4C18ADAA942FD109933BB323427A56EF74918A6A937C27E2DF42D1FBF8`.
+- Not verified on hardware: ARCore tracking quality, real 50 Hz delivery, and
+  whether a physical Pixel shows the same frame stalls. See
+  `docs/test-record-v1.5.1.md`.
 
 ## [Unreleased]
 

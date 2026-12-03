@@ -94,6 +94,9 @@ fun LivePath3D(live: LiveState, onClear: () -> Unit, onExport: () -> Unit = {}) 
     var az by remember { mutableStateOf(0.70f) }
     var el by remember { mutableStateOf(0.56f) }
     var zoom by remember { mutableStateOf(1.0f) }
+    // 折返路线会自己压在自己身上：按速度着色时分不清去程和回程。
+    // 默认按"时间进度"着色（青→琥珀），加方向箭头，来回两段就能一眼分开。
+    var byTime by remember { mutableStateOf(true) }
     val st = remember(pts.size, pts.lastOrNull()?.t) { statOf(pts) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -118,9 +121,9 @@ fun LivePath3D(live: LiveState, onClear: () -> Unit, onExport: () -> Unit = {}) 
                 else
                     tr(
                         "平均速度 " + String.format(Locale.US, "%.2f", st.vAvg) + " m/s · 高程源 " + zText(live.zKind) +
-                            " · 轨迹按位移 ≥0.35 m 落点",
+                            " · 每步一点（≥0.35 m），慢走每 0.5 s 补一点",
                         "avg " + String.format(Locale.US, "%.2f", st.vAvg) + " m/s · altitude: " + zText(live.zKind) +
-                            " · a point is dropped every 0.35 m"
+                            " · a point per step (0.35 m), plus one every 0.5 s when moving slowly"
                     ),
                 fontSize = 9.5.sp, color = T.mutedDim, lineHeight = 13.sp
             )
@@ -148,7 +151,7 @@ fun LivePath3D(live: LiveState, onClear: () -> Unit, onExport: () -> Unit = {}) 
                         }
                     }
             ) {
-                drawTrack(draw, az, el, zoom)
+                drawTrack(draw, az, el, zoom, byTime)
             }
 
             // 左下角图例
@@ -157,10 +160,11 @@ fun LivePath3D(live: LiveState, onClear: () -> Unit, onExport: () -> Unit = {}) 
             ) {
                 Text(
                     tr(
-                        "拖动旋转 · 双指缩放 · 颜色 = 水平速度 · 网格 " + gridLabel(draw) +
+                        "拖动旋转 · 双指缩放 · 颜色 = " + (if (byTime) "时间" else "水平速度") + " · 箭头 = 行进方向 · 网格 " + gridLabel(draw) +
                             (if (zExagOf(draw) > 1.15) " · 高度轴 ×" + String.format(Locale.US, "%.1f", zExagOf(draw)) else "") +
                             (if (zoom > 1.05f) " · 视图 ×" + String.format(Locale.US, "%.1f", zoom) else ""),
-                        "drag to rotate · pinch to zoom · colour = speed · grid " + gridLabel(draw) +
+                        "drag to rotate · pinch to zoom · colour = " + (if (byTime) "time" else "speed") +
+                            " · arrows = direction · grid " + gridLabel(draw) +
                             (if (zExagOf(draw) > 1.15) " · height ×" + String.format(Locale.US, "%.1f", zExagOf(draw)) else "") +
                             (if (zoom > 1.05f) " · view ×" + String.format(Locale.US, "%.1f", zoom) else "")
                     ),
@@ -204,6 +208,7 @@ fun LivePath3D(live: LiveState, onClear: () -> Unit, onExport: () -> Unit = {}) 
             MiniButton(tr("俯视", "Top")) { el = 1.45f; az = 0.70f }
             MiniButton(tr("侧视", "Side")) { el = 0.10f; az = 1.57f }
             MiniButton(tr("复位", "Reset")) { az = 0.70f; el = 0.56f; zoom = 1.0f }
+            MiniButton(if (byTime) tr("色:时间", "Colour: time") else tr("色:速度", "Colour: speed")) { byTime = !byTime }
             Spacer(Modifier.weight(1f))
             MiniButton(tr("清空", "Clear"), enabled = pts.isNotEmpty()) { onClear() }
             MiniButton(tr("导出", "Export"), enabled = pts.isNotEmpty()) { onExport() }
@@ -284,7 +289,7 @@ private fun lerp(a: Color, b: Color, t: Float): Color = Color(
  * 正交投影：绕 Z 轴转 az、再以仰角 el 俯视。
  * u = x·cosA + y·sinA（屏幕横向），v = (−x·sinA + y·cosA)·sinE + z·cosE（屏幕纵向，向上为负）。
  */
-private fun DrawScope.drawTrack(p: List<TrackPt>, az: Float, el: Float, zoom: Float) {
+private fun DrawScope.drawTrack(p: List<TrackPt>, az: Float, el: Float, zoom: Float, byTime: Boolean) {
     val ca = cos(az.toDouble()); val sa = sin(az.toDouble())
     val ce = cos(el.toDouble()); val se = sin(el.toDouble())
 
@@ -392,7 +397,7 @@ private fun DrawScope.drawTrack(p: List<TrackPt>, az: Float, el: Float, zoom: Fl
         )
     }
 
-    // ⑥ 三维曲线本身：按水平速度分段着色（慢=青，快=琥珀）
+    // ⑥ 三维曲线本身：默认按时间进度着色（去程青、回程琥珀），也可切回按水平速度
     var vmax = 0.5
     for (q in p) if (q.v > vmax) vmax = q.v
     val n = p.size
@@ -401,10 +406,17 @@ private fun DrawScope.drawTrack(p: List<TrackPt>, az: Float, el: Float, zoom: Fl
     var i = 0
     while (i < n - 1) {
         val end = min(n - 1, i + chunk)
-        var vs = 0.0; var c = 0
-        for (k in i..end) { vs += p[k].v; c++ }
-        val vAvg = if (c > 0) vs / c else 0.0
-        val col = lerp(T.accent, T.accent2, (vAvg / vmax).coerceIn(0.0, 1.0).toFloat())
+        val col: Color
+        if (byTime) {
+            // 折返路线两段几何重合，只有沿时间轴的色阶能把它们分开
+            val frac = ((i + end) / 2.0 / (n - 1).coerceAtLeast(1)).toFloat()
+            col = lerp(T.accent, T.accent2, frac.coerceIn(0f, 1f))
+        } else {
+            var vs = 0.0; var c = 0
+            for (k in i..end) { vs += p[k].v; c++ }
+            val vAvg = if (c > 0) vs / c else 0.0
+            col = lerp(T.accent, T.accent2, (vAvg / vmax).coerceIn(0.0, 1.0).toFloat())
+        }
         val path = Path()
         var first = true
         var k = i
@@ -421,6 +433,26 @@ private fun DrawScope.drawTrack(p: List<TrackPt>, az: Float, el: Float, zoom: Fl
         drawPath(path, col.copy(alpha = 0.30f), style = Stroke(width = 6f, cap = StrokeCap.Round))
         drawPath(path, col, style = Stroke(width = 2.2f, cap = StrokeCap.Round))
         i = end
+    }
+
+    // ⑥b 方向箭头：等间隔放几枚 V 形，沿行进方向指——折返时"回来的那一段"也有方向可读
+    if (n >= 8) {
+        val arrows = 9
+        for (k in 1..arrows) {
+            val idx = ((n - 1) * k) / (arrows + 1)
+            if (idx < 1) continue
+            val a = scr(p[idx - 1].x, p[idx - 1].y, p[idx - 1].z)
+            val b = scr(p[idx].x, p[idx].y, p[idx].z)
+            val dx = b.x - a.x
+            val dy = b.y - a.y
+            val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+            if (len < 8f) continue
+            val ux = dx / len; val uy = dy / len
+            val back = 8f; val wing = 4.5f
+            val head = T.text.copy(alpha = 0.8f)
+            drawLine(head, b, Offset(b.x - ux * back - uy * wing, b.y - uy * back + ux * wing), 1.6f)
+            drawLine(head, b, Offset(b.x - ux * back + uy * wing, b.y - uy * back - ux * wing), 1.6f)
+        }
     }
 
     // ⑦ 起点 / 当前点
