@@ -3,7 +3,7 @@ agp = "8.5.2"
 kotlin = "1.9.24"
 coreKtx = "1.13.1"
 activityCompose = "1.9.0"
-composeBom = "2024.06.00"
+composeBom = "2026.12.00"
 coroutines = "1.7.3"
 arcore = "1.45.0"
 
